@@ -38,7 +38,9 @@ CREATE TABLE IF NOT EXISTS traces (
     root_trace_id     TEXT,
     span_type         TEXT,
     tool_calls        TEXT,
-    ttft_ms           INTEGER
+    ttft_ms           INTEGER,
+    prompt_id         TEXT,
+    prompt_version    INTEGER
 );
 
 CREATE TABLE IF NOT EXISTS model_pricing (
@@ -47,6 +49,21 @@ CREATE TABLE IF NOT EXISTS model_pricing (
     prompt_price_per_1k     REAL,
     completion_price_per_1k REAL,
     last_verified      TEXT
+);
+
+CREATE TABLE IF NOT EXISTS prompts (
+    id          TEXT PRIMARY KEY,  -- uuid4
+    name        TEXT NOT NULL UNIQUE,
+    created_at  TEXT NOT NULL      -- ISO datetime string
+);
+
+CREATE TABLE IF NOT EXISTS prompt_versions (
+    id          TEXT PRIMARY KEY,  -- uuid4
+    prompt_id   TEXT NOT NULL REFERENCES prompts(id),
+    version     INTEGER NOT NULL,
+    text        TEXT NOT NULL,
+    created_at  TEXT NOT NULL,
+    UNIQUE(prompt_id, version)
 );
 """
 
@@ -57,14 +74,16 @@ INSERT OR IGNORE INTO traces (
     latency_ms, prompt_tokens, completion_tokens,
     status, error_message, user_id,
     parent_trace_id, failure_type, pinned, tags,
-    root_trace_id, span_type, tool_calls, ttft_ms
+    root_trace_id, span_type, tool_calls, ttft_ms,
+    prompt_id, prompt_version
 ) VALUES (
     :id, :timestamp, :provider, :model,
     :request_json, :response_json,
     :latency_ms, :prompt_tokens, :completion_tokens,
     :status, :error_message, :user_id,
     :parent_trace_id, :failure_type, :pinned, :tags,
-    :root_trace_id, :span_type, :tool_calls, :ttft_ms
+    :root_trace_id, :span_type, :tool_calls, :ttft_ms,
+    :prompt_id, :prompt_version
 );
 """
 
@@ -93,7 +112,9 @@ def get_connection() -> sqlite3.Connection:
         "ALTER TABLE traces ADD COLUMN root_trace_id TEXT;",
         "ALTER TABLE traces ADD COLUMN span_type TEXT;",
         "ALTER TABLE traces ADD COLUMN tool_calls TEXT;",
-        "ALTER TABLE traces ADD COLUMN ttft_ms INTEGER;"
+        "ALTER TABLE traces ADD COLUMN ttft_ms INTEGER;",
+        "ALTER TABLE traces ADD COLUMN prompt_id TEXT;",
+        "ALTER TABLE traces ADD COLUMN prompt_version INTEGER;"
     ]:
         try:
             conn.execute(alter_sql)
@@ -156,6 +177,7 @@ _COLUMNS = (
     "status", "error_message", "user_id",
     "parent_trace_id", "failure_type", "pinned", "tags",
     "root_trace_id", "span_type", "tool_calls", "ttft_ms",
+    "prompt_id", "prompt_version",
 )
 
 

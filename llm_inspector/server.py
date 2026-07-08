@@ -125,6 +125,21 @@ def _get_pricing_map(conn) -> dict:
 @app.get("/api/providers/available")
 def get_available_providers():
     from llm_inspector.config import get_provider_credentials
+
+    bedrock_available = False
+    try:
+        import os
+        if os.environ.get("AWS_ACCESS_KEY_ID") and os.environ.get("AWS_SECRET_ACCESS_KEY"):
+            bedrock_available = True
+        else:
+            import boto3
+            session = boto3.Session()
+            credentials = session.get_credentials()
+            if credentials is not None:
+                bedrock_available = True
+    except Exception:
+        pass
+
     return [
         {"provider": "openai", "available": bool(get_provider_credentials("openai")["api_key"])},
         {"provider": "anthropic", "available": bool(get_provider_credentials("anthropic")["api_key"])},
@@ -137,8 +152,42 @@ def get_available_providers():
         {"provider": "openrouter", "available": bool(get_provider_credentials("openrouter")["api_key"])},
         {"provider": "fireworks", "available": bool(get_provider_credentials("fireworks")["api_key"])},
         {"provider": "azure_openai", "available": bool(get_provider_credentials("azure_openai")["api_key"])},
+        {"provider": "cohere", "available": bool(get_provider_credentials("cohere")["api_key"])},
+        {"provider": "bedrock", "available": bedrock_available},
         {"provider": "ollama", "available": bool(get_provider_credentials("ollama")["api_key"])}
     ]
+
+class PromptCreateRequest(BaseModel):
+    name: str
+    text: str
+
+@app.get("/api/prompts")
+def api_list_prompts():
+    from llm_inspector.prompts import list_prompts
+    return list_prompts()
+
+@app.get("/api/prompts/{name}/versions")
+def api_get_prompt_versions(name: str):
+    from llm_inspector.prompts import get_prompt_versions
+    try:
+        return get_prompt_versions(name)
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+@app.post("/api/prompts")
+def api_register_prompt(req: PromptCreateRequest):
+    from llm_inspector.prompts import register_prompt
+    if not req.name.strip():
+        raise HTTPException(status_code=400, detail="Prompt name cannot be empty")
+    return register_prompt(req.name, req.text)
+
+@app.get("/api/prompts/{name}")
+def api_get_prompt(name: str):
+    from llm_inspector.prompts import get_prompt
+    try:
+        return get_prompt(name)
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
 
 @app.get("/", include_in_schema=False)
 def serve_index() -> FileResponse:
@@ -397,6 +446,17 @@ def replay_trace(trace_id: str, req: ReplayRequest):
                 api_version=creds.get("api_version", "2024-02-01")
             )
             client.chat.completions.create(**kwargs)
+
+        elif provider == "cohere":
+            api_key = creds["api_key"]
+            if not api_key:
+                raise HTTPException(status_code=400, detail="No COHERE_API_KEY configured for cohere — add it to .env or call configure() and restart the server.")
+            import cohere as cohere_sdk
+            client = cohere_sdk.ClientV2(api_key=api_key)
+            client.chat(**kwargs)
+
+        elif provider == "bedrock":
+            raise HTTPException(status_code=501, detail="Bedrock replay requires a configured boto3 client — use wrap_bedrock() in your application code")
 
         else:
             raise HTTPException(status_code=400, detail=f"Replay not supported for provider {provider}")

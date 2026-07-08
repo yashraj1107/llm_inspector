@@ -170,6 +170,19 @@ def patch_openai() -> None:
                             "span_type":         "llm_call",
                             "ttft_ms":           ttft_ms,
                         }
+                        try:
+                            from llm_inspector.prompts import _active_prompt
+                            active = _active_prompt.get()
+                            if active is not None:
+                                event["prompt_id"] = active["prompt_id"]
+                                event["prompt_version"] = active["version"]
+                                _active_prompt.set(None)
+                            else:
+                                event["prompt_id"] = None
+                                event["prompt_version"] = None
+                        except Exception:
+                            event["prompt_id"] = None
+                            event["prompt_version"] = None
                         enqueue_event(event)
                     except Exception:
                         pass
@@ -280,6 +293,19 @@ def patch_openai() -> None:
                 "span_type":         "llm_call",
                 "tool_calls":        tool_calls_data,
             }
+            try:
+                from llm_inspector.prompts import _active_prompt
+                active = _active_prompt.get()
+                if active is not None:
+                    event["prompt_id"] = active["prompt_id"]
+                    event["prompt_version"] = active["version"]
+                    _active_prompt.set(None)
+                else:
+                    event["prompt_id"] = None
+                    event["prompt_version"] = None
+            except Exception:
+                event["prompt_id"] = None
+                event["prompt_version"] = None
 
             enqueue_event(event)
 
@@ -369,6 +395,19 @@ def patch_openai() -> None:
                                 "span_type":         "llm_call",
                                 "ttft_ms":           ttft_ms,
                             }
+                            try:
+                                from llm_inspector.prompts import _active_prompt
+                                active = _active_prompt.get()
+                                if active is not None:
+                                    event["prompt_id"] = active["prompt_id"]
+                                    event["prompt_version"] = active["version"]
+                                    _active_prompt.set(None)
+                                else:
+                                    event["prompt_id"] = None
+                                    event["prompt_version"] = None
+                            except Exception:
+                                event["prompt_id"] = None
+                                event["prompt_version"] = None
                             enqueue_event(event)
                         except Exception:
                             pass
@@ -465,6 +504,19 @@ def patch_openai() -> None:
                 "span_type":         "llm_call",
                 "tool_calls":        tool_calls_data,
             }
+            try:
+                from llm_inspector.prompts import _active_prompt
+                active = _active_prompt.get()
+                if active is not None:
+                    event["prompt_id"] = active["prompt_id"]
+                    event["prompt_version"] = active["version"]
+                    _active_prompt.set(None)
+                else:
+                    event["prompt_id"] = None
+                    event["prompt_version"] = None
+            except Exception:
+                event["prompt_id"] = None
+                event["prompt_version"] = None
             enqueue_event(event)
 
         except Exception:

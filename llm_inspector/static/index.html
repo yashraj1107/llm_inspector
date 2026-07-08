@@ -18,6 +18,7 @@
       <nav class="nav-links" id="nav-links">
         <button class="nav-link active" data-tab="Traces">Traces</button>
         <button class="nav-link" data-tab="Library">Library</button>
+        <button class="nav-link" data-tab="Prompts">Prompts</button>
         <button class="nav-link" data-tab="Replay">Replay</button>
         <button class="nav-link" data-tab="Settings">Settings</button>
       </nav>
@@ -177,6 +178,82 @@
           </div>
           <div id="settings-content">
              <!-- Rendered by JS -->
+          </div>
+        </div>
+      </div>
+
+      <!-- PROMPTS PANEL -->
+      <div id="prompts-panel" style="display: none; flex: 1; flex-direction: column; overflow-y: auto; background: var(--bg-primary);">
+        <div style="padding: 24px; max-width: 900px; margin: 0 auto; width: 100%;">
+          <h2 style="margin-top: 0; color: var(--text-main); display: flex; align-items: center; gap: 8px;">
+            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line><polyline points="10 9 9 9 8 9"></polyline></svg>
+            Prompt Management
+          </h2>
+          
+          <div style="display: grid; grid-template-columns: 320px 1fr; gap: 24px; margin-top: 20px;">
+            <!-- Left Side: Prompt List & Create Form -->
+            <div style="display: flex; flex-direction: column; gap: 16px;">
+              
+              <!-- Form to Register New / New Version -->
+              <div style="background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 8px; padding: 16px;">
+                <h3 style="margin: 0 0 12px 0; font-size: 14px; color: var(--text-main);" id="prompt-form-title">Create / Update Prompt</h3>
+                <form id="form-create-prompt" style="display: flex; flex-direction: column; gap: 12px;">
+                  <div>
+                    <label style="font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--text-light); display: block; margin-bottom: 4px;">Prompt Name</label>
+                    <input type="text" id="input-prompt-name" placeholder="e.g. system_greeting" required style="width: 100%; box-sizing: border-box; background: var(--bg-tertiary); color: var(--text-main); border: 1px solid var(--border-color); border-radius: 4px; padding: 6px 10px; font-size: 13px;">
+                  </div>
+                  <div>
+                    <label style="font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--text-light); display: block; margin-bottom: 4px;">Prompt Text</label>
+                    <textarea id="textarea-prompt-text" placeholder="Prompt text content..." required rows="6" style="width: 100%; box-sizing: border-box; background: var(--bg-tertiary); color: var(--text-main); border: 1px solid var(--border-color); border-radius: 4px; padding: 6px 10px; font-size: 13px; font-family: var(--font-mono); resize: vertical;"></textarea>
+                  </div>
+                  <button type="submit" class="btn-primary" style="width: 100%; justify-content: center; padding: 8px;">Save Prompt Version</button>
+                </form>
+              </div>
+
+              <!-- List of Registered Prompts -->
+              <div style="background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 8px; padding: 16px; flex: 1;">
+                <h3 style="margin: 0 0 12px 0; font-size: 14px; color: var(--text-main);">Registered Prompts</h3>
+                <div id="prompts-list-container" style="display: flex; flex-direction: column; gap: 8px; max-height: 400px; overflow-y: auto;">
+                  <!-- Dynamic prompts list -->
+                </div>
+              </div>
+
+            </div>
+
+            <!-- Right Side: Prompt Details & Versions -->
+            <div style="background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 8px; padding: 20px; display: flex; flex-direction: column; gap: 16px; min-height: 450px;">
+              <div id="prompt-details-empty" style="display: flex; flex: 1; align-items: center; justify-content: center; color: var(--text-light); font-size: 13px;">
+                Select a registered prompt to view versions and details.
+              </div>
+              <div id="prompt-details-content" style="display: none; flex-direction: column; gap: 16px;">
+                <div style="display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 1px solid var(--border-color); padding-bottom: 12px;">
+                  <div>
+                    <h3 id="prompt-details-name" style="margin: 0; color: var(--text-main); font-size: 18px;"></h3>
+                    <span id="prompt-details-id" style="font-size: 11px; font-family: var(--font-mono); color: var(--text-light);"></span>
+                  </div>
+                  <button class="btn-secondary" id="btn-prompt-new-version" style="padding: 4px 8px; font-size: 11px;">
+                    Edit / New Version
+                  </button>
+                </div>
+                
+                <div style="display: grid; grid-template-columns: 200px 1fr; gap: 16px; height: 350px;">
+                  <!-- Version List -->
+                  <div style="border-right: 1px solid var(--border-color); padding-right: 12px; display: flex; flex-direction: column; gap: 8px; overflow-y: auto;" id="prompt-versions-list">
+                    <!-- Version tabs -->
+                  </div>
+                  
+                  <!-- Version View -->
+                  <div style="display: flex; flex-direction: column; gap: 12px; overflow-y: auto;">
+                    <div style="display: flex; justify-content: space-between; align-items: center;">
+                      <span id="prompt-version-title" style="font-weight: 600; color: var(--text-main); font-size: 14px;">Version 1</span>
+                      <button class="btn-primary" id="btn-use-in-replay" style="font-size: 11px; padding: 4px 8px;">Use in Replay</button>
+                    </div>
+                    <pre id="prompt-version-text" style="flex: 1; background: var(--bg-tertiary); color: var(--text-main); border: 1px solid var(--border-color); border-radius: 4px; padding: 12px; font-family: var(--font-mono); font-size: 12px; overflow: auto; white-space: pre-wrap; margin: 0;"></pre>
+                  </div>
+                </div>
+              </div>
+            </div>
+
           </div>
         </div>
       </div>

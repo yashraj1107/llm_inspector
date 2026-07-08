@@ -95,6 +95,17 @@ def get_provider_credentials(provider: str) -> dict:
             "base_url": get("azure_openai_endpoint", "AZURE_OPENAI_ENDPOINT") or get("azure_openai_base_url"),
             "api_version": get("azure_openai_api_version", "AZURE_OPENAI_API_VERSION") or "2024-02-01",
         }
+    elif provider == "cohere":
+        return {
+            "api_key": get("cohere_api_key", "COHERE_API_KEY"),
+            "base_url": None,
+        }
+    elif provider == "bedrock":
+        region = get("bedrock_region", "AWS_DEFAULT_REGION") or get("bedrock_region", "AWS_REGION") or "us-east-1"
+        return {
+            "api_key": None,
+            "base_url": region,
+        }
     elif provider in ("openai-compatible", "ollama"):
         return {
             "api_key": get("custom_api_key") or "not-needed",

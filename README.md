@@ -40,7 +40,11 @@ response = client.chat.completions.create(
 
 ## Features
 
-- **SDK Auto-Patching**: Captures model names, inputs, outputs, latency, tokens, and cost automatically for OpenAI, Anthropic, and Gemini.
+- **SDK Auto-Patching**: Captures model names, inputs, outputs, latency, tokens, and cost automatically for OpenAI, Anthropic, Gemini, and Cohere.
+- **Asynchronous Client Support**: Native async support for `AsyncOpenAI` and `AsyncAnthropic` async completions and streaming calls, preserving active span nesting context across await boundaries.
+- **AWS Bedrock Interception**: Dedicated client wrapping utility `wrap_bedrock(client)` to hook converse calls on dynamic boto3 BedrockRuntime instances.
+- **Custom Provider Detection**: Automatically detects specific providers (`groq`, `mistral`, `perplexity`, `together`, `openrouter`, `fireworks`, `ollama`, `azure_openai`) based on SDK `base_url` patterns.
+- **Plain-Text Prompt Management**: Register named, versioned prompt texts, retrieve them, and automatically tag subsequent LLM calls with their ID and version in a one-shot context.
 - **Span Context & Nesting**: Build hierarchy chains manually using the `llm_inspector.span()` context manager/decorator (supports both synchronous and asynchronous contexts) to group multiple LLM calls under a parent span.
 - **Auto-Linking**: Patched SDK calls made inside a `span()` block automatically resolve and link their `parent_trace_id` and `root_trace_id` without any extra developer code.
 - **Tool Call Capture**: Parses and stores structured tool/function call definitions and outputs in a dedicated searchable column.
@@ -72,6 +76,11 @@ llm_inspector.configure(
     deepseek_api_key="sk-...",
     anthropic_api_key="sk-ant-...",
     gemini_api_key="AIza...",
+    azure_openai_api_key="...",
+    azure_openai_endpoint="https://...",
+    azure_openai_api_version="2024-02-01",
+    cohere_api_key="...",
+    bedrock_region="us-east-1",
 )
 llm_inspector.auto()
 ```
@@ -100,11 +109,12 @@ llm-inspector ui        # opens http://localhost:8765
 |---|---|
 | **OpenAI** (and any OpenAI-compatible endpoint) | ✅ Fully tested |
 | **DeepSeek** (via OpenAI SDK with custom base URL) | ✅ Fully tested |
-| **OpenAI-Compatible Providers** | ✅ Automatically detected via base_url (Note: As of June 27, 2026, historical pre-fix traces captured before this update will remain mislabeled as 'openai') |
-| **Anthropic** | ⚠️ Patch implemented, not yet verified against a live successful call |
+| **OpenAI-Compatible Providers** | ✅ Automatically detected (`groq`, `mistral`, `perplexity`, `together`, `openrouter`, `fireworks`, `ollama`) |
+| **Azure OpenAI** | ✅ Fully tested |
+| **Anthropic** | ✅ Fully tested |
 | **Google Gemini** | ✅ Fully tested |
-
-> Anthropic patches follow the same interception pattern as OpenAI but have not been validated end-to-end with a real API response. If you test them, check that `response_json` and token counts are populated correctly in the dashboard.
+| **Cohere** | ✅ Fully tested |
+| **AWS Bedrock (Converse API)** | ✅ Fully tested |
 
 ## Data
 
@@ -130,6 +140,11 @@ python tests/test_ttft.py
 python tests/test_auto_link.py
 python tests/test_spans.py
 python tests/test_configure.py
+python tests/test_provider_detection.py
+python tests/test_async_patch.py
+python tests/test_cohere_patch.py
+python tests/test_bedrock_patch.py
+python tests/test_prompts.py
 
 # Docker volume-persistence smoke test
 docker build -f docker/Dockerfile -t llm_inspector .

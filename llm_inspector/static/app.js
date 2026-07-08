@@ -24,6 +24,8 @@ let _currentNavTab = 'Traces';        // 'Traces' | 'Library'
 let _currentSort = 'time';            // 'time' | 'latency' | 'status'
 let _viewMode = 'flat';               // 'flat' | 'tree'
 const _markedFilters = { pinned: false, tagged: false, hasVersions: false };
+let _selectedPromptName = null;
+let _selectedVersionText = null;
 
 const _filters = {
   status: { ok: true, fail: true },
@@ -87,6 +89,7 @@ const els = {
 async function init() {
   initSidebarToggle();   // trace-list.js
   attachStaticListeners();
+  initPromptsTabEvents();
   const providers = await apiFetchAvailableProviders();  // api.js
   _availableEnvProviders = providers;
   await fetchData();
@@ -165,8 +168,8 @@ function attachStaticListeners() {
     const btn = e.target.closest('.nav-link');
     if (!btn) return;
     const tabName = btn.dataset.tab;
-    // We handle Traces, Library, Settings
-    if (tabName !== 'Traces' && tabName !== 'Library' && tabName !== 'Settings') return;
+    // We handle Traces, Library, Settings, Prompts
+    if (tabName !== 'Traces' && tabName !== 'Library' && tabName !== 'Settings' && tabName !== 'Prompts') return;
 
     Array.from(document.getElementById('nav-links').children).forEach(c => c.classList.remove('active'));
     btn.classList.add('active');
@@ -176,19 +179,30 @@ function attachStaticListeners() {
     const traceList = document.getElementById('trace-list');
     const detailPanel = document.getElementById('detail-panel');
     const settingsPanel = document.getElementById('settings-panel');
+    const promptsPanel = document.getElementById('prompts-panel');
 
     if (tabName === 'Settings') {
       sidebar.style.display = 'none';
       traceList.style.display = 'none';
       detailPanel.style.display = 'none';
       settingsPanel.style.display = 'flex';
+      promptsPanel.style.display = 'none';
       renderSettingsTab();
+      return;
+    } else if (tabName === 'Prompts') {
+      sidebar.style.display = 'none';
+      traceList.style.display = 'none';
+      detailPanel.style.display = 'none';
+      settingsPanel.style.display = 'none';
+      promptsPanel.style.display = 'flex';
+      renderPromptsTab();
       return;
     } else {
       sidebar.style.display = 'flex';
       traceList.style.display = 'flex';
       detailPanel.style.display = 'flex';
       settingsPanel.style.display = 'none';
+      promptsPanel.style.display = 'none';
     }
 
     if (tabName === 'Library') {
@@ -724,7 +738,6 @@ function renderTabContent() {
     renderTimelineTab(t);
   }
 }
-}
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 function esc(str) {
@@ -909,6 +922,209 @@ async function renderTimelineTab(t) {
     
   } catch (err) {
     els.tabContent.innerHTML = `<div class="empty-msg" style="color:var(--accent-red)">Error loading timeline: ${esc(err.message)}</div>`;
+  }
+}
+
+// ── Prompts Tab Logic ────────────────────────────────────────────────────────
+async function renderPromptsTab() {
+  const container = document.getElementById('prompts-list-container');
+  if (!container) return;
+  container.innerHTML = '<div style="color: var(--text-light); font-size: 13px; padding: 12px 0;">Loading prompts...</div>';
+  
+  try {
+    const res = await fetch('/api/prompts');
+    if (!res.ok) throw new Error(await res.text());
+    const prompts = await res.json();
+    
+    if (prompts.length === 0) {
+      container.innerHTML = '<div style="color: var(--text-light); font-size: 13px; padding: 12px 0;">No prompts registered.</div>';
+      return;
+    }
+    
+    container.innerHTML = prompts.map(p => {
+      const isSelected = p.name === _selectedPromptName;
+      const dateStr = new Date(p.created_at + 'Z').toLocaleDateString();
+      return `
+        <div class="prompt-item ${isSelected ? 'active' : ''}" 
+             data-name="${esc(p.name)}"
+             style="cursor: pointer; padding: 10px 12px; border-radius: 6px; border: 1px solid ${isSelected ? 'var(--accent-blue)' : 'var(--border-color)'}; background: ${isSelected ? 'rgba(59, 130, 246, 0.1)' : 'var(--bg-tertiary)'}; transition: all 0.2s;">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
+            <strong style="color: var(--text-main); font-size: 13px;">${esc(p.name)}</strong>
+            <span style="font-size: 11px; background: var(--bg-primary); border: 1px solid var(--border-color); border-radius: 4px; padding: 2px 6px; color: var(--text-light);">v${p.version_count}</span>
+          </div>
+          <div style="font-size: 11px; color: var(--text-light); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 250px; margin-bottom: 4px;">
+            ${esc(p.latest_version)}
+          </div>
+          <div style="font-size: 10px; color: var(--text-light); text-align: right;">
+            Created: ${dateStr}
+          </div>
+        </div>
+      `;
+    }).join('');
+    
+    Array.from(container.children).forEach(child => {
+      child.addEventListener('click', () => {
+        const name = child.dataset.name;
+        selectPrompt(name);
+      });
+    });
+  } catch (err) {
+    container.innerHTML = `<div style="color: var(--accent-red); font-size: 13px;">Error: ${esc(err.message)}</div>`;
+  }
+}
+
+async function selectPrompt(name) {
+  _selectedPromptName = name;
+  
+  const container = document.getElementById('prompts-list-container');
+  if (container) {
+    Array.from(container.children).forEach(child => {
+      const isSelected = child.dataset.name === name;
+      child.style.border = `1px solid ${isSelected ? 'var(--accent-blue)' : 'var(--border-color)'}`;
+      child.style.background = isSelected ? 'rgba(59, 130, 246, 0.1)' : 'var(--bg-tertiary)';
+    });
+  }
+  
+  const emptyEl = document.getElementById('prompt-details-empty');
+  const contentEl = document.getElementById('prompt-details-content');
+  if (emptyEl && contentEl) {
+    emptyEl.style.display = 'none';
+    contentEl.style.display = 'flex';
+  }
+  
+  document.getElementById('prompt-details-name').textContent = name;
+  
+  try {
+    const res = await fetch(`/api/prompts/${encodeURIComponent(name)}/versions`);
+    if (!res.ok) throw new Error(await res.text());
+    const versions = await res.json();
+    
+    if (versions.length === 0) return;
+    
+    const infoRes = await fetch(`/api/prompts/${encodeURIComponent(name)}`);
+    if (infoRes.ok) {
+      const info = await infoRes.json();
+      document.getElementById('prompt-details-id').textContent = `ID: ${info.prompt_id}`;
+    }
+    
+    const versionsList = document.getElementById('prompt-versions-list');
+    versionsList.innerHTML = versions.reverse().map(v => {
+      return `
+        <button class="btn-secondary prompt-version-btn" 
+                data-version="${v.version}"
+                style="text-align: left; width: 100%; justify-content: space-between; padding: 8px 12px; font-size: 12px;">
+          <span>Version ${v.version}</span>
+          <span style="font-size: 10px; color: var(--text-light);">${new Date(v.created_at + 'Z').toLocaleDateString()}</span>
+        </button>
+      `;
+    }).join('');
+    
+    Array.from(versionsList.children).forEach(btn => {
+      btn.addEventListener('click', () => {
+        const ver = parseInt(btn.dataset.version, 10);
+        const verData = versions.find(v => v.version === ver);
+        if (verData) {
+          selectPromptVersion(verData);
+        }
+      });
+    });
+    
+    selectPromptVersion(versions[0]);
+    
+  } catch (err) {
+    console.error('Error fetching versions:', err);
+  }
+}
+
+function selectPromptVersion(verData) {
+  _selectedVersionText = verData.text;
+  document.getElementById('prompt-version-title').textContent = `Version ${verData.version}`;
+  document.getElementById('prompt-version-text').textContent = verData.text;
+  
+  const versionsList = document.getElementById('prompt-versions-list');
+  if (versionsList) {
+    Array.from(versionsList.children).forEach(btn => {
+      const isSelected = parseInt(btn.dataset.version, 10) === verData.version;
+      if (isSelected) {
+        btn.classList.add('btn-primary');
+        btn.classList.remove('btn-secondary');
+      } else {
+        btn.classList.remove('btn-primary');
+        btn.classList.add('btn-secondary');
+      }
+    });
+  }
+}
+
+// Attach Prompts Tab event handlers
+function initPromptsTabEvents() {
+  const formCreatePrompt = document.getElementById('form-create-prompt');
+  if (formCreatePrompt) {
+    formCreatePrompt.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const nameInput = document.getElementById('input-prompt-name');
+      const textInput = document.getElementById('textarea-prompt-text');
+      if (!nameInput || !textInput) return;
+      
+      try {
+        const res = await fetch('/api/prompts', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name: nameInput.value.trim(),
+            text: textInput.value
+          })
+        });
+        if (!res.ok) throw new Error(await res.text());
+        const data = await res.json();
+        
+        await renderPromptsTab();
+        await selectPrompt(data.name);
+        
+        textInput.value = '';
+      } catch (err) {
+        alert('Error saving prompt: ' + err.message);
+      }
+    });
+  }
+
+  const btnPromptNewVersion = document.getElementById('btn-prompt-new-version');
+  if (btnPromptNewVersion) {
+    btnPromptNewVersion.addEventListener('click', () => {
+      if (!_selectedPromptName) return;
+      const nameInput = document.getElementById('input-prompt-name');
+      const textInput = document.getElementById('textarea-prompt-text');
+      if (nameInput && textInput) {
+        nameInput.value = _selectedPromptName;
+        textInput.value = _selectedVersionText || '';
+        textInput.focus();
+      }
+    });
+  }
+
+  const btnUseInReplay = document.getElementById('btn-use-in-replay');
+  if (btnUseInReplay) {
+    btnUseInReplay.addEventListener('click', () => {
+      if (!_selectedTrace) {
+        alert('Please select a trace first from the Traces/Library tab to replay against.');
+        return;
+      }
+      
+      const tracesBtn = Array.from(document.getElementById('nav-links').children).find(c => c.dataset.tab === 'Traces');
+      if (tracesBtn) tracesBtn.click();
+      
+      const tabBtn = Array.from(els.detailTabs.children).find(b => b.dataset.tab === 'REPLAY');
+      if (tabBtn) {
+        tabBtn.click();
+        
+        setTimeout(() => {
+          const msgInput = document.getElementById('replay-msg-input');
+          if (msgInput) {
+            msgInput.value = _selectedVersionText || '';
+          }
+        }, 100);
+      }
+    });
   }
 }
 

@@ -27,6 +27,13 @@ from llm_inspector.patches import (
 from llm_inspector.storage import db_path
 from llm_inspector.spans import span
 from llm_inspector.config import configure
+from llm_inspector.patches.bedrock_patch import wrap_bedrock
+from llm_inspector.prompts import (
+    register_prompt,
+    get_prompt,
+    list_prompts,
+    get_prompt_versions,
+)
 
 
 def auto() -> None:
@@ -52,5 +59,10 @@ __all__ = [
     "db_path",
     "span",
     "configure",
+    "wrap_bedrock",
+    "register_prompt",
+    "get_prompt",
+    "list_prompts",
+    "get_prompt_versions",
 ]
 __version__ = "0.4.0"

@@ -14,6 +14,7 @@ from llm_inspector.patches.registry import apply_all_patches, register_patcher  
 from llm_inspector.patches.openai_patch import patch_openai  # noqa: F401  — also registers
 from llm_inspector.patches.anthropic_patch import patch_anthropic  # noqa: F401  — also registers
 from llm_inspector.patches.gemini_patch import patch_gemini  # noqa: F401  — also registers
+from llm_inspector.patches.cohere_patch import patch_cohere  # noqa: F401  — also registers
 
 __all__ = [
     "apply_all_patches",
@@ -21,4 +22,5 @@ __all__ = [
     "patch_openai",
     "patch_anthropic",
     "patch_gemini",
+    "patch_cohere",
 ]
