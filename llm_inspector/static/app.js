@@ -26,6 +26,9 @@ let _viewMode = 'flat';               // 'flat' | 'tree'
 const _markedFilters = { pinned: false, tagged: false, hasVersions: false };
 let _selectedPromptName = null;
 let _selectedVersionText = null;
+let _selectedDatasetName = null;
+let _activeBaselineRunId = null;
+let _costPeriod = 'week';
 
 const _filters = {
   status: { ok: true, fail: true },
@@ -36,7 +39,8 @@ const _filters = {
   pinnedOnly: false,         // FEATURE 5
   timeRange: 'All-time',
   customDate: '',            // FEATURE 4
-  search: ''
+  search: '',
+  rating: null
 };
 
 // ── DOM Refs ─────────────────────────────────────────────────────────────────
@@ -56,6 +60,7 @@ const els = {
   filterTags: document.getElementById('filter-tags'),
   filterPinnedOnly: document.getElementById('filter-pinned-only'),
   filterCustomDate: document.getElementById('filter-custom-date'),
+  filterAnnotationRating: document.getElementById('filter-annotation-rating'),
 
   markedFilterPinned: document.getElementById('marked-filter-pinned'),
   markedFilterTagged: document.getElementById('marked-filter-tagged'),
@@ -90,6 +95,7 @@ async function init() {
   initSidebarToggle();   // trace-list.js
   attachStaticListeners();
   initPromptsTabEvents();
+  initDatasetsTabEvents();
   const providers = await apiFetchAvailableProviders();  // api.js
   _availableEnvProviders = providers;
   await fetchData();
@@ -123,11 +129,27 @@ function attachStaticListeners() {
     _filters.timeRange = 'All-time';
     _filters.customDate = '';
     if (els.filterCustomDate) els.filterCustomDate.value = '';
+    _filters.rating = null;
+    if (els.filterAnnotationRating) els.filterAnnotationRating.value = 'all';
     els.searchInput.value = '';
     _filters.search = '';
     renderSidebar();   // trace-list.js
     applyFilters();
   });
+
+  if (els.filterAnnotationRating) {
+    els.filterAnnotationRating.addEventListener('change', async (e) => {
+      const val = e.target.value;
+      if (val === 'thumbs_up') {
+        _filters.rating = 1;
+      } else if (val === 'thumbs_down') {
+        _filters.rating = -1;
+      } else {
+        _filters.rating = null;
+      }
+      await fetchData();
+    });
+  }
 
   els.filterPinnedOnly.addEventListener('change', (e) => {
     _filters.pinnedOnly = e.target.checked;
@@ -168,8 +190,8 @@ function attachStaticListeners() {
     const btn = e.target.closest('.nav-link');
     if (!btn) return;
     const tabName = btn.dataset.tab;
-    // We handle Traces, Library, Settings, Prompts
-    if (tabName !== 'Traces' && tabName !== 'Library' && tabName !== 'Settings' && tabName !== 'Prompts') return;
+    // We handle Traces, Library, Settings, Prompts, Datasets
+    if (tabName !== 'Traces' && tabName !== 'Library' && tabName !== 'Settings' && tabName !== 'Prompts' && tabName !== 'Datasets') return;
 
     Array.from(document.getElementById('nav-links').children).forEach(c => c.classList.remove('active'));
     btn.classList.add('active');
@@ -180,6 +202,7 @@ function attachStaticListeners() {
     const detailPanel = document.getElementById('detail-panel');
     const settingsPanel = document.getElementById('settings-panel');
     const promptsPanel = document.getElementById('prompts-panel');
+    const datasetsPanel = document.getElementById('datasets-panel');
 
     if (tabName === 'Settings') {
       sidebar.style.display = 'none';
@@ -187,7 +210,13 @@ function attachStaticListeners() {
       detailPanel.style.display = 'none';
       settingsPanel.style.display = 'flex';
       promptsPanel.style.display = 'none';
-      renderSettingsTab();
+      datasetsPanel.style.display = 'none';
+      
+      const activeSubtab = document.querySelector('.settings-tab.active');
+      const activeName = activeSubtab ? activeSubtab.dataset.tab : 'Pricing';
+      if (activeName === 'Pricing') renderSettingsTab();
+      else if (activeName === 'Budgets') renderBudgetsTab();
+      else if (activeName === 'Cost') renderCostTab();
       return;
     } else if (tabName === 'Prompts') {
       sidebar.style.display = 'none';
@@ -195,7 +224,17 @@ function attachStaticListeners() {
       detailPanel.style.display = 'none';
       settingsPanel.style.display = 'none';
       promptsPanel.style.display = 'flex';
+      datasetsPanel.style.display = 'none';
       renderPromptsTab();
+      return;
+    } else if (tabName === 'Datasets') {
+      sidebar.style.display = 'none';
+      traceList.style.display = 'none';
+      detailPanel.style.display = 'none';
+      settingsPanel.style.display = 'none';
+      promptsPanel.style.display = 'none';
+      datasetsPanel.style.display = 'flex';
+      renderDatasetsTab();
       return;
     } else {
       sidebar.style.display = 'flex';
@@ -203,6 +242,7 @@ function attachStaticListeners() {
       detailPanel.style.display = 'flex';
       settingsPanel.style.display = 'none';
       promptsPanel.style.display = 'none';
+      datasetsPanel.style.display = 'none';
     }
 
     if (tabName === 'Library') {
@@ -226,7 +266,52 @@ function attachStaticListeners() {
   });
   document.getElementById('btn-stale-review').addEventListener('click', () => {
     const settingsBtn = Array.from(document.getElementById('nav-links').children).find(c => c.dataset.tab === 'Settings');
-    if (settingsBtn) settingsBtn.click();
+    if (settingsBtn) {
+      settingsBtn.click();
+      setTimeout(() => {
+        const pricingTab = document.querySelector('.settings-tab[data-tab="Pricing"]');
+        if (pricingTab) pricingTab.click();
+      }, 50);
+    }
+  });
+
+  // BUDGET WARNING BANNER DISMISS
+  document.getElementById('btn-budget-dismiss').addEventListener('click', () => {
+    document.getElementById('budget-warning-banner').style.display = 'none';
+  });
+  document.getElementById('btn-budget-review').addEventListener('click', () => {
+    const settingsBtn = Array.from(document.getElementById('nav-links').children).find(c => c.dataset.tab === 'Settings');
+    if (settingsBtn) {
+      settingsBtn.click();
+      setTimeout(() => {
+        const budgetsTab = document.querySelector('.settings-tab[data-tab="Budgets"]');
+        if (budgetsTab) budgetsTab.click();
+      }, 50);
+    }
+  });
+
+  // Settings Sub-tab Event Listeners
+  const settingsTabs = document.querySelectorAll('.settings-tab');
+  settingsTabs.forEach(tab => {
+    tab.addEventListener('click', () => {
+      settingsTabs.forEach(t => {
+        t.classList.remove('active');
+        t.style.color = 'var(--text-light)';
+        t.style.fontWeight = '500';
+      });
+      tab.classList.add('active');
+      tab.style.color = 'var(--text-main)';
+      tab.style.fontWeight = '600';
+
+      const subTab = tab.dataset.tab;
+      if (subTab === 'Pricing') {
+        renderSettingsTab();
+      } else if (subTab === 'Budgets') {
+        renderBudgetsTab();
+      } else if (subTab === 'Cost') {
+        renderCostTab();
+      }
+    });
   });
 
   els.btnActionReplay.addEventListener('click', () => {
@@ -305,6 +390,100 @@ function attachStaticListeners() {
       const lbl = _currentSort.charAt(0).toUpperCase() + _currentSort.slice(1);
       btnSort.querySelector('span').textContent = `Sort: ${lbl}`;
       applyFilters();
+    });
+  }
+
+  const btnAnnoUp = document.getElementById('btn-anno-up');
+  const btnAnnoDown = document.getElementById('btn-anno-down');
+  const btnSaveAnnoNote = document.getElementById('btn-save-anno-note');
+  const inputAnnoNote = document.getElementById('input-anno-note');
+
+  if (btnAnnoUp && btnAnnoDown && btnSaveAnnoNote && inputAnnoNote) {
+    btnAnnoUp.addEventListener('click', async () => {
+      if (!_selectedTrace) return;
+      const t = _selectedTrace;
+      const alreadyUp = t.annotation && t.annotation.rating === 1;
+
+      try {
+        if (alreadyUp) {
+          // Delete
+          const res = await fetch(`/api/traces/${encodeURIComponent(t.id)}/annotation`, { method: 'DELETE' });
+          if (!res.ok) throw new Error(await res.text());
+          t.annotation = null;
+        } else {
+          // Annotate
+          const currentNote = inputAnnoNote.value || null;
+          const res = await fetch(`/api/traces/${encodeURIComponent(t.id)}/annotate`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ rating: 1, note: currentNote })
+          });
+          if (!res.ok) throw new Error(await res.text());
+          const data = await res.json();
+          t.annotation = { rating: 1, note: data.note };
+        }
+        renderAnnotationState();
+        if (_filters.rating !== null) {
+          await fetchData();
+        }
+      } catch (err) {
+        alert('Error annotating trace: ' + err.message);
+      }
+    });
+
+    btnAnnoDown.addEventListener('click', async () => {
+      if (!_selectedTrace) return;
+      const t = _selectedTrace;
+      const alreadyDown = t.annotation && t.annotation.rating === -1;
+
+      try {
+        if (alreadyDown) {
+          // Delete
+          const res = await fetch(`/api/traces/${encodeURIComponent(t.id)}/annotation`, { method: 'DELETE' });
+          if (!res.ok) throw new Error(await res.text());
+          t.annotation = null;
+        } else {
+          // Annotate
+          const currentNote = inputAnnoNote.value || null;
+          const res = await fetch(`/api/traces/${encodeURIComponent(t.id)}/annotate`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ rating: -1, note: currentNote })
+          });
+          if (!res.ok) throw new Error(await res.text());
+          const data = await res.json();
+          t.annotation = { rating: -1, note: data.note };
+        }
+        renderAnnotationState();
+        if (_filters.rating !== null) {
+          await fetchData();
+        }
+      } catch (err) {
+        alert('Error annotating trace: ' + err.message);
+      }
+    });
+
+    btnSaveAnnoNote.addEventListener('click', async () => {
+      if (!_selectedTrace || !_selectedTrace.annotation) return;
+      const t = _selectedTrace;
+      const currentRating = t.annotation.rating;
+      const newNote = inputAnnoNote.value;
+
+      try {
+        const res = await fetch(`/api/traces/${encodeURIComponent(t.id)}/annotate`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ rating: currentRating, note: newNote })
+        });
+        if (!res.ok) throw new Error(await res.text());
+        const data = await res.json();
+        t.annotation.note = data.note;
+        
+        btnSaveAnnoNote.textContent = 'Saved!';
+        setTimeout(() => { btnSaveAnnoNote.textContent = 'Save Note'; }, 1000);
+      } catch (err) {
+        alert('Error saving note: ' + err.message);
+      }
     });
   }
 }
@@ -462,10 +641,15 @@ async function fetchData() {
     checkStalePricing();
   }
   
+  if (document.getElementById('budget-warning-banner').style.display === 'none' && !document.getElementById('budget-warning-banner').dataset.checked) {
+    document.getElementById('budget-warning-banner').dataset.checked = "true";
+    checkBudgetWarnings();
+  }
+  
   els.listContainer.innerHTML = '<div style="padding:16px; color:var(--text-light); text-align:center; font-size:13px;">Loading traces...</div>';
 
   try {
-    _traces = await apiFetchTraces(_filters.search);  // api.js
+    _traces = await apiFetchTraces(_filters.search, _filters.rating);  // api.js
 
     const provs = new Map();
     const mods = new Map();
@@ -590,6 +774,16 @@ async function selectTrace(id) {
   _lastReplayedTrace = null;
   Array.from(els.listContainer.querySelectorAll('.trace-row')).forEach(c => c.classList.remove('active'));
 
+  const addSelectionBtn = document.getElementById('btn-dataset-add-selection');
+  if (addSelectionBtn) {
+    if (id) {
+      addSelectionBtn.style.display = 'inline-flex';
+      addSelectionBtn.disabled = false;
+    } else {
+      addSelectionBtn.style.display = 'none';
+    }
+  }
+
   const node = els.listContainer.querySelector(`.trace-row[data-id="${id}"]`);
   if (node) node.classList.add('active');
 
@@ -681,7 +875,45 @@ function renderDetail() {
     }
   }
 
+  renderAnnotationState();
   renderTabContent();
+}
+
+function renderAnnotationState() {
+  const t = _selectedTrace;
+  const btnUp = document.getElementById('btn-anno-up');
+  const btnDown = document.getElementById('btn-anno-down');
+  const noteContainer = document.getElementById('anno-note-container');
+  const noteInput = document.getElementById('input-anno-note');
+  
+  if (!btnUp || !btnDown || !noteContainer || !noteInput) return;
+  
+  // Reset buttons
+  btnUp.style.border = '1px solid var(--border-color)';
+  btnUp.style.background = 'none';
+  btnUp.style.color = 'var(--text-light)';
+  
+  btnDown.style.border = '1px solid var(--border-color)';
+  btnDown.style.background = 'none';
+  btnDown.style.color = 'var(--text-light)';
+  
+  if (t && t.annotation) {
+    const rate = t.annotation.rating;
+    if (rate === 1) {
+      btnUp.style.border = '1px solid var(--accent-green)';
+      btnUp.style.background = 'rgba(16, 185, 129, 0.15)';
+      btnUp.style.color = 'var(--accent-green)';
+    } else if (rate === -1) {
+      btnDown.style.border = '1px solid var(--accent-red)';
+      btnDown.style.background = 'rgba(239, 68, 68, 0.15)';
+      btnDown.style.color = 'var(--accent-red)';
+    }
+    noteContainer.style.display = 'flex';
+    noteInput.value = t.annotation.note || '';
+  } else {
+    noteContainer.style.display = 'none';
+    noteInput.value = '';
+  }
 }
 
 function renderTabContent() {
@@ -1125,6 +1357,1136 @@ function initPromptsTabEvents() {
         }, 100);
       }
     });
+  }
+}
+
+// ── Datasets Tab Logic ──────────────────────────────────────────────────────
+async function renderDatasetsTab() {
+  const container = document.getElementById('datasets-list-container');
+  if (!container) return;
+  container.innerHTML = '<div style="color: var(--text-light); font-size: 13px; padding: 12px 0;">Loading datasets...</div>';
+  
+  try {
+    const res = await fetch('/api/datasets');
+    if (!res.ok) throw new Error(await res.text());
+    const datasets = await res.json();
+    
+    if (datasets.length === 0) {
+      container.innerHTML = '<div style="color: var(--text-light); font-size: 13px; padding: 12px 0;">No datasets registered.</div>';
+      return;
+    }
+    
+    container.innerHTML = datasets.map(d => {
+      const isSelected = d.name === _selectedDatasetName;
+      const dateStr = new Date(d.created_at + 'Z').toLocaleDateString();
+      return `
+        <div class="dataset-item ${isSelected ? 'active' : ''}" 
+             data-name="${esc(d.name)}"
+             style="cursor: pointer; padding: 10px 12px; border-radius: 6px; border: 1px solid ${isSelected ? 'var(--accent-blue)' : 'var(--border-color)'}; background: ${isSelected ? 'rgba(59, 130, 246, 0.1)' : 'var(--bg-tertiary)'}; transition: all 0.2s;">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
+            <strong style="color: var(--text-main); font-size: 13px;">${esc(d.name)}</strong>
+            <span style="font-size: 11px; background: var(--bg-primary); border: 1px solid var(--border-color); border-radius: 4px; padding: 2px 6px; color: var(--text-light);">${d.item_count} items</span>
+          </div>
+          ${d.description ? `<div style="font-size: 11px; color: var(--text-light); margin-bottom: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 250px;">${esc(d.description)}</div>` : ''}
+          <div style="font-size: 10px; color: var(--text-light); text-align: right;">
+            Created: ${dateStr}
+          </div>
+        </div>
+      `;
+    }).join('');
+    
+    Array.from(container.children).forEach(child => {
+      child.addEventListener('click', () => {
+        const name = child.dataset.name;
+        selectDataset(name);
+      });
+    });
+    
+    if (_selectedDatasetName) {
+      selectDataset(_selectedDatasetName);
+    }
+  } catch (err) {
+    container.innerHTML = `<div style="color: var(--accent-red); font-size: 13px;">Error: ${esc(err.message)}</div>`;
+  }
+}
+
+async function selectDataset(name) {
+  _selectedDatasetName = name;
+  _activeBaselineRunId = null;
+  
+  const container = document.getElementById('datasets-list-container');
+  if (container) {
+    Array.from(container.children).forEach(child => {
+      const isSelected = child.dataset.name === name;
+      child.style.border = `1px solid ${isSelected ? 'var(--accent-blue)' : 'var(--border-color)'}`;
+      child.style.background = isSelected ? 'rgba(59, 130, 246, 0.1)' : 'var(--bg-tertiary)';
+    });
+  }
+  
+  const emptyEl = document.getElementById('dataset-details-empty');
+  const contentEl = document.getElementById('dataset-details-content');
+  if (emptyEl && contentEl) {
+    emptyEl.style.display = 'none';
+    contentEl.style.display = 'flex';
+  }
+  
+  document.getElementById('dataset-details-name').textContent = name;
+  
+  // Toggle "Add Selection" button based on trace selection state (_selectedId)
+  const addSelectionBtn = document.getElementById('btn-dataset-add-selection');
+  if (addSelectionBtn) {
+    if (_selectedId) {
+      addSelectionBtn.style.display = 'inline-flex';
+      addSelectionBtn.disabled = false;
+      addSelectionBtn.title = `Add selected trace ${_selectedId} to dataset`;
+    } else {
+      addSelectionBtn.style.display = 'none';
+    }
+  }
+
+  // Pre-populate provider select options
+  const providerSelect = document.getElementById('select-eval-provider');
+  if (providerSelect && _availableEnvProviders) {
+    providerSelect.innerHTML = _availableEnvProviders.map(p => 
+      `<option value="${esc(p.provider)}" ${p.available ? '' : 'disabled'}>${esc(p.provider)} ${p.available ? '' : '(API key missing)'}</option>`
+    ).join('');
+  }
+
+  // Pre-fill model override with selected trace model if any, otherwise deepseek-chat
+  const modelOverrideInput = document.getElementById('input-eval-model');
+  if (modelOverrideInput) {
+    modelOverrideInput.value = _selectedTrace ? _selectedTrace.model : 'deepseek-chat';
+  }
+
+  // Reset subtabs to active items
+  const subtabs = document.querySelectorAll('.dataset-sub-tab');
+  subtabs.forEach(tab => {
+    tab.classList.remove('active');
+    tab.style.color = 'var(--text-light)';
+    tab.style.fontWeight = '500';
+  });
+  const firstTab = Array.from(subtabs).find(t => t.dataset.subtab === 'items');
+  if (firstTab) {
+    firstTab.classList.add('active');
+    firstTab.style.color = 'var(--text-main)';
+    firstTab.style.fontWeight = '600';
+  }
+
+  document.getElementById('dataset-items-list').style.display = 'flex';
+  document.getElementById('dataset-eval-history').style.display = 'none';
+  document.getElementById('dataset-eval-results-view').style.display = 'none';
+  document.getElementById('tab-last-results').style.display = 'none';
+  document.getElementById('dataset-eval-form').style.display = 'none';
+  document.getElementById('div-eval-rubric').style.display = 'none';
+  const baselineInfo = document.getElementById('eval-form-baseline-info');
+  if (baselineInfo) {
+    baselineInfo.style.display = 'none';
+    baselineInfo.textContent = '';
+  }
+  
+  try {
+    const res = await fetch(`/api/datasets/${encodeURIComponent(name)}`);
+    if (!res.ok) throw new Error(await res.text());
+    const data = await res.json();
+    
+    document.getElementById('dataset-details-desc').textContent = data.description || 'No description';
+    
+    const itemsList = document.getElementById('dataset-items-list');
+    if (data.items.length === 0) {
+      itemsList.innerHTML = '<div style="color: var(--text-light); font-size: 13px; padding: 20px 0; text-align: center;">No items in this dataset. Go to the Traces view, select a trace, and click "Add Selection" here to populate.</div>';
+      return;
+    }
+    
+    itemsList.innerHTML = '';
+    
+    data.items.forEach(item => {
+      const itemEl = document.createElement('div');
+      itemEl.style.cssText = 'background: var(--bg-tertiary); border: 1px solid var(--border-color); border-radius: 6px; padding: 12px; display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px;';
+      
+      const headerEl = document.createElement('div');
+      headerEl.style.cssText = 'display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border-color); padding-bottom: 6px;';
+      headerEl.innerHTML = `
+        <span style="font-size: 11px; font-family: var(--font-mono); color: var(--text-light);">Item ID: ${item.item_id}</span>
+        ${item.trace_id ? `<span style="font-size: 11px; color: var(--accent-blue); cursor: pointer;" onclick="selectTrace('${item.trace_id}'); document.querySelector('[data-tab=\\'Traces\\']').click();">Original Trace</span>` : '<span style="font-size: 11px; color: var(--text-light);">Original Trace Deleted</span>'}
+      `;
+      itemEl.appendChild(headerEl);
+      
+      const bodyEl = document.createElement('div');
+      bodyEl.style.cssText = 'display: grid; grid-template-columns: 1fr 1fr; gap: 12px;';
+      
+      // Left side: Frozen input JSON tree
+      const leftCol = document.createElement('div');
+      leftCol.appendChild(createJsonTree(item.input_json));
+      bodyEl.appendChild(leftCol);
+      
+      // Right side: Expected output editor
+      const rightCol = document.createElement('div');
+      rightCol.style.cssText = 'display: flex; flex-direction: column; gap: 6px;';
+      rightCol.innerHTML = `
+        <label style="font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--text-light);">Expected Output</label>
+        <textarea class="expected-output-textarea" data-item-id="${item.item_id}" rows="4" style="width: 100%; box-sizing: border-box; background: var(--bg-primary); color: var(--text-main); border: 1px solid var(--border-color); border-radius: 4px; padding: 6px 10px; font-size: 12px; resize: vertical;" placeholder="Expected output text...">${esc(item.expected_output)}</textarea>
+        <button class="btn-primary btn-save-expected" data-item-id="${item.item_id}" style="align-self: flex-end; font-size: 11px; padding: 4px 8px;">Save Expected</button>
+      `;
+      bodyEl.appendChild(rightCol);
+      
+      itemEl.appendChild(bodyEl);
+      itemsList.appendChild(itemEl);
+      
+      // Wire save button
+      rightCol.querySelector('.btn-save-expected').addEventListener('click', async (e) => {
+        const textarea = rightCol.querySelector('.expected-output-textarea');
+        const expectedVal = textarea.value;
+        const itemId = e.currentTarget.dataset.itemId;
+        
+        try {
+          const saveRes = await fetch(`/api/datasets/${encodeURIComponent(name)}/items/${itemId}/expected`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ expected_output: expectedVal })
+          });
+          if (!saveRes.ok) throw new Error(await saveRes.text());
+          alert('Expected output saved successfully!');
+        } catch (err) {
+          alert('Error saving expected output: ' + err.message);
+        }
+      });
+    });
+    
+  } catch (err) {
+    console.error('Error fetching dataset details:', err);
+  }
+}
+
+function initDatasetsTabEvents() {
+  const formCreateDataset = document.getElementById('form-create-dataset');
+  if (formCreateDataset) {
+    formCreateDataset.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const nameInput = document.getElementById('input-dataset-name');
+      const descInput = document.getElementById('textarea-dataset-desc');
+      if (!nameInput) return;
+      
+      try {
+        const res = await fetch('/api/datasets', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name: nameInput.value.trim(),
+            description: descInput ? descInput.value.trim() : ''
+          })
+        });
+        if (!res.ok) throw new Error(await res.text());
+        const data = await res.json();
+        
+        nameInput.value = '';
+        if (descInput) descInput.value = '';
+        
+        _selectedDatasetName = data.name;
+        await renderDatasetsTab();
+      } catch (err) {
+        alert('Error creating dataset: ' + err.message);
+      }
+    });
+  }
+
+  const btnDatasetDelete = document.getElementById('btn-dataset-delete');
+  if (btnDatasetDelete) {
+    btnDatasetDelete.addEventListener('click', async () => {
+      if (!_selectedDatasetName) return;
+      const conf = confirm(`Are you sure you want to delete dataset "${_selectedDatasetName}"? This will delete the dataset snapshot, but will NOT delete the original traces.`);
+      if (!conf) return;
+      
+      try {
+        const res = await fetch(`/api/datasets/${encodeURIComponent(_selectedDatasetName)}`, {
+          method: 'DELETE'
+        });
+        if (!res.ok) throw new Error(await res.text());
+        
+        _selectedDatasetName = null;
+        const emptyEl = document.getElementById('dataset-details-empty');
+        const contentEl = document.getElementById('dataset-details-content');
+        if (emptyEl && contentEl) {
+          emptyEl.style.display = 'flex';
+          contentEl.style.display = 'none';
+        }
+        
+        await renderDatasetsTab();
+      } catch (err) {
+        alert('Error deleting dataset: ' + err.message);
+      }
+    });
+  }
+
+  const btnDatasetAddSelection = document.getElementById('btn-dataset-add-selection');
+  if (btnDatasetAddSelection) {
+    btnDatasetAddSelection.addEventListener('click', async () => {
+      if (!_selectedDatasetName) {
+        alert('Please open or select a dataset first.');
+        return;
+      }
+      if (!_selectedId) {
+        alert('No trace selected in Traces view.');
+        return;
+      }
+      
+      try {
+        const res = await fetch(`/api/datasets/${encodeURIComponent(_selectedDatasetName)}/items`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            trace_ids: [_selectedId]
+          })
+        });
+        if (!res.ok) throw new Error(await res.text());
+        const data = await res.json();
+        
+        alert(`Successfully added trace to dataset! (Added: ${data.added}, Skipped/Duplicates: ${data.skipped})`);
+        await selectDataset(_selectedDatasetName);
+      } catch (err) {
+        alert('Error adding trace to dataset: ' + err.message);
+      }
+    });
+  }
+
+  // ── Eval form toggle events ──
+  const btnRunEval = document.getElementById('btn-dataset-run-eval');
+  const evalForm = document.getElementById('dataset-eval-form');
+  if (btnRunEval && evalForm) {
+    btnRunEval.addEventListener('click', () => {
+      const isHidden = evalForm.style.display === 'none';
+      evalForm.style.display = isHidden ? 'flex' : 'none';
+    });
+  }
+
+  const btnEvalCancel = document.getElementById('btn-eval-cancel');
+  if (btnEvalCancel && evalForm) {
+    btnEvalCancel.addEventListener('click', () => {
+      evalForm.style.display = 'none';
+    });
+  }
+
+  const selectScorer = document.getElementById('select-eval-scorer');
+  const divRubric = document.getElementById('div-eval-rubric');
+  if (selectScorer && divRubric) {
+    selectScorer.addEventListener('change', () => {
+      divRubric.style.display = selectScorer.value === 'llm_judge' ? 'block' : 'none';
+    });
+  }
+
+  // ── Subtabs switching ──
+  const subtabs = document.querySelectorAll('.dataset-sub-tab');
+  subtabs.forEach(tab => {
+    tab.addEventListener('click', () => {
+      subtabs.forEach(t => {
+        t.classList.remove('active');
+        t.style.color = 'var(--text-light)';
+        t.style.fontWeight = '500';
+      });
+      tab.classList.add('active');
+      tab.style.color = 'var(--text-main)';
+      tab.style.fontWeight = '600';
+
+      const target = tab.dataset.subtab;
+      document.getElementById('dataset-items-list').style.display = target === 'items' ? 'flex' : 'none';
+      document.getElementById('dataset-eval-history').style.display = target === 'history' ? 'flex' : 'none';
+      document.getElementById('dataset-eval-results-view').style.display = target === 'results' ? 'flex' : 'none';
+
+      if (target === 'history' && _selectedDatasetName) {
+        loadEvalHistory(_selectedDatasetName);
+      }
+    });
+  });
+
+  // ── Submit Eval ──
+  const btnEvalSubmit = document.getElementById('btn-eval-submit');
+  if (btnEvalSubmit) {
+    btnEvalSubmit.addEventListener('click', async () => {
+      if (!_selectedDatasetName) return;
+      const scorer = document.getElementById('select-eval-scorer').value;
+      const model = document.getElementById('input-eval-model').value.trim();
+      const provider = document.getElementById('select-eval-provider').value;
+      const runName = document.getElementById('input-eval-run-name').value.trim();
+      const rubric = document.getElementById('textarea-eval-rubric').value.trim();
+
+      const originalBtnText = btnEvalSubmit.textContent;
+      btnEvalSubmit.disabled = true;
+      btnEvalSubmit.textContent = 'Running Evaluation...';
+
+      try {
+        const isRegression = _activeBaselineRunId !== null;
+        const endpoint = isRegression ? '/api/evals/regression' : '/api/evals/run';
+        const bodyObj = {
+          dataset_name: _selectedDatasetName,
+          scorer: scorer,
+          model: model || null,
+          provider: provider || null,
+          run_name: runName || null,
+          rubric: rubric || null
+        };
+        if (isRegression) {
+          bodyObj.baseline_run_id = _activeBaselineRunId;
+        }
+
+        const res = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(bodyObj)
+        });
+        if (!res.ok) throw new Error(await res.text());
+        const data = await res.json();
+
+        evalForm.style.display = 'none';
+
+        // Show results tab
+        const resultsTab = document.getElementById('tab-last-results');
+        if (resultsTab) {
+          resultsTab.style.display = 'block';
+          resultsTab.click();
+        }
+
+        const runId = isRegression ? data.new_run_id : data.eval_run_id;
+        renderEvalRunResults(runId);
+        await renderDatasetsTab();
+      } catch (err) {
+        alert('Error running evaluation: ' + err.message);
+      } finally {
+        btnEvalSubmit.disabled = false;
+        btnEvalSubmit.textContent = originalBtnText;
+      }
+    });
+  }
+}
+
+// ── Eval History & Results Helpers ──
+async function loadEvalHistory(datasetName) {
+  const container = document.getElementById('dataset-eval-history');
+  if (!container) return;
+  container.innerHTML = '<div style="color: var(--text-light); font-size: 13px; padding: 12px 0;">Loading evaluation history...</div>';
+
+  try {
+    const res = await fetch('/api/evals');
+    if (!res.ok) throw new Error(await res.text());
+    const runs = await res.json();
+
+    const filtered = runs.filter(r => r.dataset_name === datasetName);
+    if (filtered.length === 0) {
+      container.innerHTML = '<div style="color: var(--text-light); font-size: 13px; padding: 12px 0; text-align: center;">No evaluation history found for this dataset.</div>';
+      return;
+    }
+
+    container.innerHTML = filtered.map(r => {
+      const dateStr = new Date(r.started_at + 'Z').toLocaleString();
+      const rate = r.total_items > 0 ? ((r.passed_items / r.total_items) * 100).toFixed(0) + '%' : '0%';
+      const badgeColor = r.passed_items === r.total_items ? 'var(--accent-green)' : 'var(--accent-red)';
+      
+      return `
+        <div class="eval-run-row" data-id="${r.id}" style="cursor: pointer; padding: 12px; border: 1px solid var(--border-color); border-radius: 6px; background: var(--bg-tertiary); display: flex; justify-content: space-between; align-items: center; transition: all 0.2s;">
+          <div style="display: flex; flex-direction: column; gap: 4px;">
+            <strong style="color: var(--text-main); font-size: 13px;">${esc(r.name)}</strong>
+            <span style="font-size: 11px; color: var(--text-light);">
+              Scorer: <span style="font-family: var(--font-mono);">${r.scorer_type || '—'}</span> • Model: ${esc(r.model)} (${esc(r.provider)})
+            </span>
+            <span style="font-size: 10px; color: var(--text-light);">${dateStr}</span>
+          </div>
+          <div style="text-align: right; display: flex; flex-direction: column; gap: 4px; align-items: flex-end;">
+            <span style="font-size: 14px; font-weight: 700; color: ${badgeColor};">${r.passed_items}/${r.total_items} Passed</span>
+            <div style="display: flex; gap: 6px; align-items: center;">
+              <span style="font-size: 11px; background: var(--bg-primary); border: 1px solid var(--border-color); border-radius: 4px; padding: 2px 6px; color: var(--text-light);">${rate} rate</span>
+              <button class="btn-primary btn-run-regression" data-id="${r.id}" data-name="${esc(r.name)}" style="font-size: 10px; padding: 2px 6px; background: var(--accent-blue); border-color: var(--accent-blue);">Regression</button>
+            </div>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    Array.from(container.children).forEach(row => {
+      row.addEventListener('click', () => {
+        const runId = row.dataset.id;
+        const resultsTab = document.getElementById('tab-last-results');
+        if (resultsTab) {
+          resultsTab.style.display = 'block';
+          resultsTab.click();
+        }
+        renderEvalRunResults(runId);
+      });
+      
+      const regBtn = row.querySelector('.btn-run-regression');
+      if (regBtn) {
+        regBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const runId = regBtn.dataset.id;
+          const runName = regBtn.dataset.name;
+          
+          _activeBaselineRunId = runId;
+          const evalForm = document.getElementById('dataset-eval-form');
+          if (evalForm) {
+            evalForm.style.display = 'flex';
+            
+            // Pre-fill run name to make it clear
+            document.getElementById('input-eval-run-name').value = `Regression vs ${runName}`;
+            
+            // Display baseline banner
+            const baselineInfo = document.getElementById('eval-form-baseline-info');
+            if (baselineInfo) {
+              baselineInfo.style.display = 'block';
+              baselineInfo.textContent = `Running regression evaluation using run "${runName}" as baseline.`;
+            }
+          }
+        });
+      }
+    });
+
+  } catch (err) {
+    container.innerHTML = `<div style="color: var(--accent-red); font-size: 13px;">Error: ${esc(err.message)}</div>`;
+  }
+}
+
+async function renderEvalRunResults(runId) {
+  const summaryEl = document.getElementById('eval-results-summary');
+  const detailsEl = document.getElementById('eval-results-details-table');
+  if (!summaryEl || !detailsEl) return;
+
+  summaryEl.innerHTML = '<div style="color: var(--text-light); font-size: 13px;">Loading evaluation results...</div>';
+  detailsEl.innerHTML = '';
+
+  try {
+    const res = await fetch(`/api/evals/${runId}`);
+    if (!res.ok) throw new Error(await res.text());
+    const run = await res.json();
+
+    const rate = run.total_items > 0 ? ((run.passed_items / run.total_items) * 100).toFixed(0) + '%' : '0%';
+    const dateStr = new Date(run.started_at + 'Z').toLocaleString();
+    const rateColor = run.passed_items === run.total_items ? 'var(--accent-green)' : 'var(--accent-red)';
+
+    let comp = null;
+    if (run.baseline_run_id) {
+      try {
+        const compRes = await fetch(`/api/evals/${runId}/compare/${run.baseline_run_id}`);
+        if (compRes.ok) {
+          comp = await compRes.json();
+        }
+      } catch (e) {
+        console.error('Error fetching comparison:', e);
+      }
+    }
+
+    if (comp) {
+      const baseRatePct = (comp.baseline_pass_rate * 100).toFixed(0) + '%';
+      const newRatePct = (comp.new_pass_rate * 100).toFixed(0) + '%';
+      const deltaPct = (comp.delta >= 0 ? '+' : '') + (comp.delta * 100).toFixed(0) + '%';
+      const bannerColor = comp.regressed ? 'var(--accent-red)' : 'var(--accent-green)';
+      const bannerText = comp.regressed ? 'REGRESSION DETECTED' : 'PASS (NO REGRESSION)';
+
+      summaryEl.innerHTML = `
+        <div style="background: ${comp.regressed ? 'rgba(239, 68, 68, 0.1)' : 'rgba(16, 185, 129, 0.1)'}; border: 1px solid ${bannerColor}; border-radius: 6px; padding: 12px; margin-bottom: 16px; font-weight: 700; text-align: center; color: ${bannerColor}; font-size: 16px; letter-spacing: 0.05em;">
+          ${bannerText}
+        </div>
+        <div style="display: flex; justify-content: space-between; align-items: center;">
+          <div>
+            <h4 style="margin: 0 0 4px 0; color: var(--text-main); font-size: 15px;">${esc(run.name)}</h4>
+            <span style="font-size: 11px; color: var(--text-light);">
+              Model: ${esc(run.model)} (${esc(run.provider)}) • Baseline Run ID: ${run.baseline_run_id}
+            </span>
+          </div>
+          <div style="text-align: right;">
+            <div style="font-size: 20px; font-weight: 800; color: ${rateColor};">${newRatePct} Pass Rate</div>
+            <div style="font-size: 12px; color: var(--text-light); font-weight: 600;">
+              Baseline: ${baseRatePct} → New: ${newRatePct} (<span style="color: ${comp.regressed ? 'var(--accent-red)' : 'var(--accent-green)'};">${deltaPct}</span>)
+            </div>
+          </div>
+        </div>
+      `;
+
+      // Map comparison items by item_id
+      const compItemsMap = {};
+      comp.items.forEach(ci => {
+        compItemsMap[ci.item_id] = ci;
+      });
+
+      detailsEl.innerHTML = run.results.map((item, idx) => {
+        const actualText = extractResponseText(item.response_json) || "(no response text captured)";
+        const ci = compItemsMap[item.item_id] || { status: "unknown" };
+        
+        let statusBadgeBg = 'var(--bg-primary)';
+        let statusBadgeText = 'UNKNOWN';
+        let statusBadgeColor = 'var(--text-light)';
+        let borderStyle = '1px solid var(--border-color)';
+        
+        if (ci.status === 'same_pass') {
+          statusBadgeBg = 'rgba(16, 185, 129, 0.1)';
+          statusBadgeText = 'SAME PASS';
+          statusBadgeColor = 'var(--accent-green)';
+        } else if (ci.status === 'same_fail') {
+          statusBadgeBg = 'rgba(107, 114, 128, 0.1)';
+          statusBadgeText = 'SAME FAIL';
+          statusBadgeColor = 'var(--text-light)';
+        } else if (ci.status === 'regression') {
+          statusBadgeBg = 'rgba(239, 68, 68, 0.15)';
+          statusBadgeText = 'REGRESSION';
+          statusBadgeColor = 'var(--accent-red)';
+          borderStyle = '2px solid var(--accent-red)';
+        } else if (ci.status === 'improvement') {
+          statusBadgeBg = 'rgba(59, 130, 246, 0.15)';
+          statusBadgeText = 'IMPROVEMENT';
+          statusBadgeColor = 'var(--accent-blue)';
+          borderStyle = '1px solid var(--accent-blue)';
+        }
+
+        return `
+          <div style="background: var(--bg-tertiary); border: ${borderStyle}; border-radius: 6px; padding: 16px; display: flex; flex-direction: column; gap: 12px; position: relative;">
+            ${ci.status === 'regression' ? `
+              <div style="position: absolute; top: -1px; left: -1px; right: -1px; background: var(--accent-red); color: white; font-size: 10px; font-weight: 700; text-align: center; border-top-left-radius: 5px; border-top-right-radius: 5px; padding: 2px 0;">
+                REGRESSION DETECTED
+              </div>
+              <div style="height: 6px;"></div>
+            ` : ''}
+            <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border-color); padding-bottom: 8px;">
+              <strong style="color: var(--text-main); font-size: 13px;">Item #${idx + 1}</strong>
+              <div style="display: flex; gap: 8px; align-items: center;">
+                ${item.trace_id ? `<span style="font-size: 11px; color: var(--accent-blue); cursor: pointer;" onclick="selectTrace('${item.trace_id}'); document.querySelector('[data-tab=\\'Traces\\']').click();">View Trace</span>` : ''}
+                <span style="font-size: 10px; font-weight: 700; background: ${statusBadgeBg}; border: 1px solid ${statusBadgeColor}; color: ${statusBadgeColor}; padding: 2px 8px; border-radius: 12px;">${statusBadgeText}</span>
+              </div>
+            </div>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px;">
+              <div>
+                <label style="font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--text-light); display: block; margin-bottom: 4px;">Prompt Input</label>
+                <div class="json-tree-container" id="eval-json-tree-${item.id}"></div>
+              </div>
+              <div style="display: flex; flex-direction: column; gap: 8px;">
+                <div>
+                  <label style="font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--text-light); display: block; margin-bottom: 4px;">Expected Reference Output</label>
+                  <div style="background: var(--bg-primary); border: 1px solid var(--border-color); border-radius: 4px; padding: 8px; font-size: 12px; color: var(--text-main); min-height: 36px; white-space: pre-wrap;">${esc(item.expected_output || '(None)')}</div>
+                </div>
+                <div>
+                  <label style="font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--text-light); display: block; margin-bottom: 4px;">Actual LLM Completion Output</label>
+                  <div style="background: var(--bg-primary); border: 1px solid var(--border-color); border-radius: 4px; padding: 8px; font-size: 12px; color: var(--text-main); min-height: 36px; white-space: pre-wrap;">${esc(actualText)}</div>
+                </div>
+              </div>
+            </div>
+            ${item.rationale ? `
+              <div style="background: var(--bg-primary); border-left: 3px solid ${statusBadgeColor}; border-radius: 2px; padding: 8px 12px; font-size: 12px; color: var(--text-medium);">
+                <strong>Rationale:</strong> ${esc(item.rationale)}
+              </div>
+            ` : ''}
+          </div>
+        `;
+      }).join('');
+
+    } else {
+      summaryEl.innerHTML = `
+        <div style="display: flex; justify-content: space-between; align-items: center;">
+          <div>
+            <h4 style="margin: 0 0 4px 0; color: var(--text-main); font-size: 15px;">${esc(run.name)}</h4>
+            <span style="font-size: 11px; color: var(--text-light);">
+              Model: ${esc(run.model)} (${esc(run.provider)}) • Started: ${dateStr}
+            </span>
+          </div>
+          <div style="text-align: right;">
+            <div style="font-size: 24px; font-weight: 800; color: ${rateColor};">${run.passed_items}/${run.total_items} Passed</div>
+            <div style="font-size: 12px; color: var(--text-light); font-weight: 600;">Pass Rate: ${rate}</div>
+          </div>
+        </div>
+      `;
+
+      detailsEl.innerHTML = run.results.map((item, idx) => {
+        const actualText = extractResponseText(item.response_json) || "(no response text captured)";
+        const isPassed = item.passed;
+        const badgeText = isPassed ? 'PASSED' : 'FAILED';
+        const badgeBg = isPassed ? 'rgba(16, 185, 129, 0.15)' : 'rgba(239, 68, 68, 0.15)';
+        const badgeBorder = isPassed ? 'rgba(16, 185, 129, 0.3)' : 'rgba(239, 68, 68, 0.3)';
+        const badgeTextCol = isPassed ? 'var(--accent-green)' : 'var(--accent-red)';
+        
+        return `
+          <div style="background: var(--bg-tertiary); border: 1px solid var(--border-color); border-radius: 6px; padding: 16px; display: flex; flex-direction: column; gap: 12px;">
+            <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border-color); padding-bottom: 8px;">
+              <strong style="color: var(--text-main); font-size: 13px;">Item #${idx + 1}</strong>
+              <div style="display: flex; gap: 8px; align-items: center;">
+                ${item.trace_id ? `<span style="font-size: 11px; color: var(--accent-blue); cursor: pointer;" onclick="selectTrace('${item.trace_id}'); document.querySelector('[data-tab=\\'Traces\\']').click();">View Trace</span>` : ''}
+                <span style="font-size: 10px; font-weight: 700; background: ${badgeBg}; border: 1px solid ${badgeBorder}; color: ${badgeTextCol}; padding: 2px 8px; border-radius: 12px;">${badgeText}</span>
+              </div>
+            </div>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px;">
+              <div>
+                <label style="font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--text-light); display: block; margin-bottom: 4px;">Prompt Input</label>
+                <div class="json-tree-container" id="eval-json-tree-${item.id}"></div>
+              </div>
+              <div style="display: flex; flex-direction: column; gap: 8px;">
+                <div>
+                  <label style="font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--text-light); display: block; margin-bottom: 4px;">Expected Reference Output</label>
+                  <div style="background: var(--bg-primary); border: 1px solid var(--border-color); border-radius: 4px; padding: 8px; font-size: 12px; color: var(--text-main); min-height: 36px; white-space: pre-wrap;">${esc(item.expected_output || '(None)')}</div>
+                </div>
+                <div>
+                  <label style="font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--text-light); display: block; margin-bottom: 4px;">Actual LLM Completion Output</label>
+                  <div style="background: var(--bg-primary); border: 1px solid var(--border-color); border-radius: 4px; padding: 8px; font-size: 12px; color: var(--text-main); min-height: 36px; white-space: pre-wrap;">${esc(actualText)}</div>
+                </div>
+              </div>
+            </div>
+            ${item.rationale ? `
+              <div style="background: var(--bg-primary); border-left: 3px solid ${badgeTextCol}; border-radius: 2px; padding: 8px 12px; font-size: 12px; color: var(--text-medium);">
+                <strong>Rationale:</strong> ${esc(item.rationale)}
+              </div>
+            ` : ''}
+          </div>
+        `;
+      }).join('');
+    }
+
+    // Dynamically insert JSON trees
+    run.results.forEach(item => {
+      const container = document.getElementById(`eval-json-tree-${item.id}`);
+      if (container) {
+        container.appendChild(createJsonTree(item.input_json));
+      }
+    });
+
+  } catch (err) {
+    summaryEl.innerHTML = `<div style="color: var(--accent-red); font-size: 13px;">Error loading results: ${esc(err.message)}</div>`;
+  }
+}
+
+function extractResponseText(resJson) {
+  if (!resJson) return "(no response)";
+  if (resJson.choices && resJson.choices[0] && resJson.choices[0].message) {
+    return resJson.choices[0].message.content || "";
+  }
+  if (resJson.content && Array.isArray(resJson.content) && resJson.content[0] && resJson.content[0].text) {
+    return resJson.content[0].text;
+  }
+  if (resJson.candidates && resJson.candidates[0] && resJson.candidates[0].content && resJson.candidates[0].content.parts && resJson.candidates[0].content.parts[0]) {
+    return resJson.candidates[0].content.parts[0].text || "";
+  }
+  if (resJson.content) return resJson.content;
+  return JSON.stringify(resJson);
+}
+
+async function checkBudgetWarnings() {
+  try {
+    const res = await fetch('/api/budgets');
+    if (!res.ok) return;
+    const budgets = await res.json();
+    
+    const criticalBudgets = budgets.filter(b => b.utilization >= 0.8);
+    const banner = document.getElementById('budget-warning-banner');
+    const text = document.getElementById('budget-warning-text');
+    
+    if (criticalBudgets.length > 0 && banner && text) {
+      text.textContent = `${criticalBudgets.length} budget(s) near or over limit`;
+      banner.style.display = 'flex';
+    } else if (banner) {
+      banner.style.display = 'none';
+    }
+  } catch (e) {
+    console.error('Error checking budget warnings:', e);
+  }
+}
+
+async function renderBudgetsTab() {
+  const container = document.getElementById('settings-content');
+  container.innerHTML = '<div style="color:var(--text-light); font-size:13px;">Loading budgets data...</div>';
+
+  try {
+    const budgetsRes = await fetch('/api/budgets');
+    const budgets = await budgetsRes.json();
+
+    const alertsRes = await fetch('/api/budgets/alerts');
+    const alerts = await alertsRes.json();
+
+    let budgetsHtml = '';
+    if (budgets.length === 0) {
+      budgetsHtml = '<div style="color: var(--text-light); font-size: 13px; text-align: center; padding: 12px 0;">No budgets configured.</div>';
+    } else {
+      budgetsHtml = budgets.map(b => {
+        const utilPct = (b.utilization * 100).toFixed(0);
+        let progressBg = 'var(--accent-green)';
+        if (b.utilization >= 1.0) {
+          progressBg = 'var(--accent-red)';
+        } else if (b.utilization >= 0.8) {
+          progressBg = 'var(--accent-orange)';
+        }
+
+        const scopeValStr = b.scope_value ? ` (${esc(b.scope_value)})` : '';
+        const limitStr = `$${b.threshold.toFixed(2)}`;
+        const spendStr = `$${b.current_spend.toFixed(4)}`;
+
+        return `
+          <div style="background: var(--bg-tertiary); border: 1px solid var(--border-color); border-radius: 6px; padding: 16px; margin-bottom: 12px; display: flex; flex-direction: column; gap: 10px;">
+            <div style="display: flex; justify-content: space-between; align-items: center;">
+              <div>
+                <strong style="color: var(--text-main); font-size: 14px; text-transform: capitalize;">${b.scope_type}${scopeValStr}</strong>
+                <div style="font-size: 11px; color: var(--text-light); margin-top: 2px;">Period: <span style="font-family: var(--font-mono);">${b.period}</span></div>
+              </div>
+              <div style="display: flex; gap: 12px; align-items: center;">
+                <span style="font-size: 13px; font-weight: 700; color: var(--text-main);">${spendStr} / ${limitStr}</span>
+                <button class="btn-secondary btn-delete-budget" data-id="${b.budget_id}" style="padding: 4px 8px; font-size: 11px; color: var(--accent-red); border-color: var(--accent-red);">Delete</button>
+              </div>
+            </div>
+            <div style="width: 100%; background: var(--bg-primary); border-radius: 4px; height: 8px; overflow: hidden; border: 1px solid var(--border-color);">
+              <div style="width: ${Math.min(utilPct, 100)}%; background: ${progressBg}; height: 100%; transition: width 0.3s;"></div>
+            </div>
+            <div style="display: flex; justify-content: space-between; font-size: 11px; color: var(--text-light);">
+              <span>${utilPct}% Utilized</span>
+              ${b.notify_webhook || b.notify_slack ? `
+                <span>Notifications: ${b.notify_slack ? 'Slack ' : ''}${b.notify_webhook ? 'Webhook' : ''}</span>
+              ` : '<span>No notifications configured</span>'}
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    let alertsHtml = '';
+    const pendingAlerts = alerts.filter(a => !a.acknowledged);
+    if (pendingAlerts.length === 0) {
+      alertsHtml = '<div style="color: var(--text-light); font-size: 13px; text-align: center; padding: 12px 0;">No active alerts.</div>';
+    } else {
+      alertsHtml = pendingAlerts.map(a => {
+        const dateStr = new Date(a.triggered_at + 'Z').toLocaleString();
+        return `
+          <div style="background: var(--bg-tertiary); border: 1px solid var(--border-color); border-radius: 6px; padding: 12px; margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center; border-left: 4px solid var(--accent-red);">
+            <div>
+              <p style="margin: 0 0 4px 0; color: var(--text-main); font-size: 13px; font-weight: 500;">${esc(a.message)}</p>
+              <span style="font-size: 11px; color: var(--text-light);">${dateStr}</span>
+            </div>
+            <button class="btn-primary btn-ack-alert" data-id="${a.alert_id}" style="padding: 4px 8px; font-size: 11px;">Acknowledge</button>
+          </div>
+        `;
+      }).join('');
+    }
+
+    container.innerHTML = `
+      <div style="display: grid; grid-template-columns: 1fr 340px; gap: 24px;">
+        <div style="display: flex; flex-direction: column; gap: 24px;">
+          <div>
+            <h3 style="margin: 0 0 16px 0; font-size: 16px; color: var(--text-main);">Configured Budgets</h3>
+            <div id="budgets-list-container">
+              ${budgetsHtml}
+            </div>
+          </div>
+          <div>
+            <h3 style="margin: 0 0 16px 0; font-size: 16px; color: var(--text-main);">Active Alerts</h3>
+            <div id="alerts-list-container">
+              ${alertsHtml}
+            </div>
+          </div>
+        </div>
+
+        <div style="background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 8px; padding: 20px; align-self: start; display: flex; flex-direction: column; gap: 16px;">
+          <h3 style="margin: 0; font-size: 15px; color: var(--text-main);">Add Budget Threshold</h3>
+          <form id="form-create-budget" style="display: flex; flex-direction: column; gap: 12px;">
+            <div>
+              <label style="font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--text-light); display: block; margin-bottom: 4px;">Scope Type</label>
+              <select id="select-budget-scope" style="width: 100%; background: var(--bg-tertiary); color: var(--text-main); border: 1px solid var(--border-color); border-radius: 4px; padding: 6px; font-size: 13px;">
+                <option value="global">Global (All Spend)</option>
+                <option value="provider">Provider</option>
+                <option value="tag">Tag</option>
+                <option value="user">User ID</option>
+              </select>
+            </div>
+            <div id="div-budget-value" style="display: none;">
+              <label style="font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--text-light); display: block; margin-bottom: 4px;">Scope Value</label>
+              <input type="text" id="input-budget-value" placeholder="e.g. openai or production" style="width: 100%; box-sizing: border-box; background: var(--bg-tertiary); color: var(--text-main); border: 1px solid var(--border-color); border-radius: 4px; padding: 6px 10px; font-size: 13px;">
+            </div>
+            <div>
+              <label style="font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--text-light); display: block; margin-bottom: 4px;">Threshold Limit (USD)</label>
+              <input type="number" step="0.0001" id="input-budget-threshold" placeholder="e.g. 50.00" required style="width: 100%; box-sizing: border-box; background: var(--bg-tertiary); color: var(--text-main); border: 1px solid var(--border-color); border-radius: 4px; padding: 6px 10px; font-size: 13px;">
+            </div>
+            <div>
+              <label style="font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--text-light); display: block; margin-bottom: 4px;">Period</label>
+              <select id="select-budget-period" style="width: 100%; background: var(--bg-tertiary); color: var(--text-main); border: 1px solid var(--border-color); border-radius: 4px; padding: 6px; font-size: 13px;">
+                <option value="day">Daily</option>
+                <option value="week">Weekly</option>
+                <option value="month">Monthly</option>
+                <option value="all_time">All-Time</option>
+              </select>
+            </div>
+            <div>
+              <label style="font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--text-light); display: block; margin-bottom: 4px;">Slack Webhook URL (Optional)</label>
+              <input type="url" id="input-budget-slack" placeholder="https://hooks.slack.com/..." style="width: 100%; box-sizing: border-box; background: var(--bg-tertiary); color: var(--text-main); border: 1px solid var(--border-color); border-radius: 4px; padding: 6px 10px; font-size: 13px;">
+            </div>
+            <div>
+              <label style="font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--text-light); display: block; margin-bottom: 4px;">General Webhook URL (Optional)</label>
+              <input type="url" id="input-budget-webhook" placeholder="https://api.example.com/..." style="width: 100%; box-sizing: border-box; background: var(--bg-tertiary); color: var(--text-main); border: 1px solid var(--border-color); border-radius: 4px; padding: 6px 10px; font-size: 13px;">
+            </div>
+            <button type="submit" class="btn-primary" style="width: 100%; justify-content: center; padding: 8px;">Set Budget Limit</button>
+          </form>
+        </div>
+      </div>
+    `;
+
+    const scopeSelect = document.getElementById('select-budget-scope');
+    const scopeValueDiv = document.getElementById('div-budget-value');
+    if (scopeSelect && scopeValueDiv) {
+      scopeSelect.addEventListener('change', () => {
+        scopeValueDiv.style.display = scopeSelect.value === 'global' ? 'none' : 'block';
+      });
+    }
+
+    const form = document.getElementById('form-create-budget');
+    if (form) {
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const scope_type = scopeSelect.value;
+        const scope_value = scope_type === 'global' ? null : document.getElementById('input-budget-value').value.trim();
+        const threshold = parseFloat(document.getElementById('input-budget-threshold').value);
+        const period = document.getElementById('select-budget-period').value;
+        const notify_slack = document.getElementById('input-budget-slack').value.trim() || null;
+        const notify_webhook = document.getElementById('input-budget-webhook').value.trim() || null;
+
+        try {
+          const res = await fetch('/api/budgets', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              scope_type,
+              threshold,
+              period,
+              scope_value: scope_value || null,
+              notify_slack,
+              notify_webhook
+            })
+          });
+          if (!res.ok) throw new Error(await res.text());
+          
+          await renderBudgetsTab();
+          await checkBudgetWarnings();
+        } catch (err) {
+          alert('Error setting budget: ' + err.message);
+        }
+      });
+    }
+
+    Array.from(container.querySelectorAll('.btn-delete-budget')).forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const id = btn.dataset.id;
+        if (!confirm('Are you sure you want to delete this budget limit?')) return;
+        try {
+          const res = await fetch(`/api/budgets/${id}`, { method: 'DELETE' });
+          if (!res.ok) throw new Error(await res.text());
+          await renderBudgetsTab();
+          await checkBudgetWarnings();
+        } catch (err) {
+          alert('Error deleting budget: ' + err.message);
+        }
+      });
+    });
+
+    Array.from(container.querySelectorAll('.btn-ack-alert')).forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const id = btn.dataset.id;
+        try {
+          const res = await fetch(`/api/budgets/alerts/${id}/acknowledge`, { method: 'POST' });
+          if (!res.ok) throw new Error(await res.text());
+          await renderBudgetsTab();
+        } catch (err) {
+          alert('Error acknowledging alert: ' + err.message);
+        }
+      });
+    });
+
+  } catch (err) {
+    container.innerHTML = `<div style="color: var(--accent-red); font-size: 13px;">Error: ${esc(err.message)}</div>`;
+  }
+}
+
+function generateCostChartSvg(timeline) {
+  if (!timeline || timeline.length === 0) {
+    return `<div style="color: var(--text-light); text-align: center; padding: 24px;">No timeline data.</div>`;
+  }
+  
+  const maxCost = Math.max(...timeline.map(t => t.total_cost), 0.0001);
+  const chartHeight = 160;
+  const paddingBottom = 40;
+  const paddingTop = 20;
+  const svgHeight = chartHeight + paddingBottom + paddingTop;
+  const svgWidth = 720;
+  const barWidth = Math.max(12, Math.min(32, Math.floor((svgWidth - 60) / timeline.length) - 8));
+  const spacing = Math.floor((svgWidth - 60) / timeline.length);
+  
+  let svgContent = `<svg viewBox="0 0 ${svgWidth} ${svgHeight}" style="width: 100%; height: 100%; font-family: var(--font-sans);">`;
+  
+  for (let i = 0; i <= 4; i++) {
+    const yVal = paddingTop + (chartHeight * i / 4);
+    const costVal = (maxCost * (4 - i) / 4);
+    svgContent += `
+      <line x1="50" y1="${yVal}" x2="${svgWidth - 10}" y2="${yVal}" stroke="var(--border-color)" stroke-dasharray="3,3" stroke-width="1" />
+      <text x="40" y="${yVal + 4}" fill="var(--text-light)" font-size="9" text-anchor="end">$${costVal.toFixed(4)}</text>
+    `;
+  }
+  
+  timeline.forEach((item, index) => {
+    const x = 60 + index * spacing;
+    const barHeight = (item.total_cost / maxCost) * chartHeight;
+    const y = paddingTop + chartHeight - barHeight;
+    
+    svgContent += `
+      <rect x="${x}" y="${y}" width="${barWidth}" height="${barHeight}" fill="var(--accent-blue)" rx="2" style="transition: all 0.3s; opacity: 0.85;" onmouseover="this.style.opacity=1" onmouseout="this.style.opacity=0.85">
+        <title>${item.bucket}: $${item.total_cost.toFixed(6)} (${item.trace_count} trace(s))</title>
+      </rect>
+    `;
+    
+    let label = item.bucket;
+    if (label.length > 10) {
+      label = label.substring(11);
+    } else if (label.length === 10) {
+      label = label.substring(5);
+    }
+    
+    svgContent += `
+      <text x="${x + barWidth/2}" y="${paddingTop + chartHeight + 16}" fill="var(--text-light)" font-size="9" text-anchor="middle" transform="rotate(-30, ${x + barWidth/2}, ${paddingTop + chartHeight + 16})">${label}</text>
+    `;
+    
+    if (item.total_cost > 0) {
+      svgContent += `
+        <text x="${x + barWidth/2}" y="${y - 4}" fill="var(--text-main)" font-size="8" font-weight="600" text-anchor="middle">$${item.total_cost.toFixed(4)}</text>
+      `;
+    }
+  });
+  
+  svgContent += `</svg>`;
+  return svgContent;
+}
+
+async function renderCostTab() {
+  const container = document.getElementById('settings-content');
+  container.innerHTML = '<div style="color:var(--text-light); font-size:13px;">Loading cost attribution data...</div>';
+
+  try {
+    const [users, tags, providers, timeline] = await Promise.all([
+      fetch(`/api/attribution/users?period=${_costPeriod}`).then(r => r.json()),
+      fetch(`/api/attribution/tags?period=${_costPeriod}`).then(r => r.json()),
+      fetch(`/api/attribution/providers?period=${_costPeriod}`).then(r => r.json()),
+      fetch(`/api/attribution/timeline?period=${_costPeriod}&granularity=${_costPeriod === 'day' ? 'hour' : 'day'}`).then(r => r.json())
+    ]);
+
+    const periods = [
+      { val: 'day', lbl: 'Day' },
+      { val: 'week', lbl: 'Week' },
+      { val: 'month', lbl: 'Month' },
+      { val: 'all_time', lbl: 'All Time' }
+    ];
+    const selectorHtml = `
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:20px; border-bottom: 1px solid var(--border-color); padding-bottom:12px;">
+        <h3 style="margin:0; font-size:16px; color:var(--text-main);">Cost Attribution</h3>
+        <div style="display:flex; gap:6px; background:var(--bg-tertiary); padding:2px; border-radius:6px; border:1px solid var(--border-color);">
+          ${periods.map(p => {
+            const active = _costPeriod === p.val;
+            const bg = active ? 'var(--bg-primary)' : 'none';
+            const col = active ? 'var(--text-main)' : 'var(--text-light)';
+            const weight = active ? '600' : '400';
+            const shadow = active ? 'box-shadow: 0 1px 3px rgba(0,0,0,0.1);' : '';
+            return `<button class="cost-period-pill" data-val="${p.val}" style="background:${bg}; border:none; border-radius:4px; color:${col}; font-weight:${weight}; font-size:12px; padding:4px 12px; cursor:pointer; transition:all 0.2s; ${shadow}">${p.lbl}</button>`;
+          }).join('')}
+        </div>
+      </div>
+    `;
+
+    const chartHtml = `
+      <div style="background:var(--bg-secondary); border:1px solid var(--border-color); border-radius:8px; padding:20px; margin-bottom:24px;">
+        <h4 style="margin:0 0 12px 0; font-size:14px; color:var(--text-medium);">Spend Timeline</h4>
+        <div style="height:220px; display:flex; align-items:center; justify-content:center;">
+          ${generateCostChartSvg(timeline)}
+        </div>
+      </div>
+    `;
+
+    let providerHtml = `
+      <div style="flex:1; background:var(--bg-secondary); border:1px solid var(--border-color); border-radius:8px; padding:16px;">
+        <h4 style="margin:0 0 12px 0; font-size:14px; color:var(--text-main);">By Provider</h4>
+        <table style="width:100%; border-collapse:collapse; font-size:13px; text-align:left;">
+          <thead>
+            <tr style="border-bottom:1px solid var(--border-color); color:var(--text-light);">
+              <th style="padding:8px 4px;">Provider</th>
+              <th style="padding:8px 4px; text-align:right;">Traces</th>
+              <th style="padding:8px 4px; text-align:right;">Total Cost</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${providers.length === 0 ? `
+              <tr><td colspan="3" style="text-align:center; padding:12px; color:var(--text-light);">No data</td></tr>
+            ` : providers.map(p => `
+              <tr style="border-bottom:1px solid var(--border-color); color:var(--text-main);">
+                <td style="padding:8px 4px; font-weight:600; text-transform:capitalize;">${esc(p.provider)}</td>
+                <td style="padding:8px 4px; text-align:right; font-family:var(--font-mono);">${p.trace_count}</td>
+                <td style="padding:8px 4px; text-align:right; font-family:var(--font-mono); color:var(--accent-green); font-weight:600;">$${p.total_cost.toFixed(4)}</td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      </div>
+    `;
+
+    let tagHtml = `
+      <div style="flex:1; background:var(--bg-secondary); border:1px solid var(--border-color); border-radius:8px; padding:16px;">
+        <h4 style="margin:0 0 12px 0; font-size:14px; color:var(--text-main);">By Tag</h4>
+        <table style="width:100%; border-collapse:collapse; font-size:13px; text-align:left;">
+          <thead>
+            <tr style="border-bottom:1px solid var(--border-color); color:var(--text-light);">
+              <th style="padding:8px 4px;">Tag</th>
+              <th style="padding:8px 4px; text-align:right;">Traces</th>
+              <th style="padding:8px 4px; text-align:right;">Total Cost</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${tags.length === 0 ? `
+              <tr><td colspan="3" style="text-align:center; padding:12px; color:var(--text-light);">No data</td></tr>
+            ` : tags.map(t => `
+              <tr style="border-bottom:1px solid var(--border-color); color:var(--text-main);">
+                <td style="padding:8px 4px;"><span style="background:var(--bg-tertiary); color:var(--text-medium); font-size:11px; padding:2px 6px; border-radius:4px; border:1px solid var(--border-color); font-weight:500;">${esc(t.tag)}</span></td>
+                <td style="padding:8px 4px; text-align:right; font-family:var(--font-mono);">${t.trace_count}</td>
+                <td style="padding:8px 4px; text-align:right; font-family:var(--font-mono); color:var(--accent-green); font-weight:600;">$${t.total_cost.toFixed(4)}</td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      </div>
+    `;
+
+    let userHtml = '';
+    if (users && users.length > 0) {
+      userHtml = `
+        <div style="background:var(--bg-secondary); border:1px solid var(--border-color); border-radius:8px; padding:16px; margin-top:24px;">
+          <h4 style="margin:0 0 12px 0; font-size:14px; color:var(--text-main);">By User</h4>
+          <table style="width:100%; border-collapse:collapse; font-size:13px; text-align:left;">
+            <thead>
+              <tr style="border-bottom:1px solid var(--border-color); color:var(--text-light);">
+                <th style="padding:8px 4px;">User ID</th>
+                <th style="padding:8px 4px; text-align:right;">Traces</th>
+                <th style="padding:8px 4px; text-align:right;">Total Cost</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${users.map(u => `
+                <tr style="border-bottom:1px solid var(--border-color); color:var(--text-main);">
+                  <td style="padding:8px 4px; font-weight:600; font-family:var(--font-mono);">${esc(u.user_id)}</td>
+                  <td style="padding:8px 4px; text-align:right; font-family:var(--font-mono);">${u.trace_count}</td>
+                  <td style="padding:8px 4px; text-align:right; font-family:var(--font-mono); color:var(--accent-green); font-weight:600;">$${u.total_cost.toFixed(4)}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      `;
+    }
+
+    container.innerHTML = `
+      ${selectorHtml}
+      ${chartHtml}
+      <div style="display:flex; gap:24px; flex-wrap:wrap;">
+        ${providerHtml}
+        ${tagHtml}
+      </div>
+      ${userHtml}
+    `;
+
+    Array.from(container.querySelectorAll('.cost-period-pill')).forEach(btn => {
+      btn.addEventListener('click', () => {
+        _costPeriod = btn.dataset.val;
+        renderCostTab();
+      });
+    });
+
+  } catch (err) {
+    container.innerHTML = `<div style="color:var(--accent-red); font-size:13px;">Error: ${esc(err.message)}</div>`;
   }
 }
 

@@ -19,6 +19,7 @@
         <button class="nav-link active" data-tab="Traces">Traces</button>
         <button class="nav-link" data-tab="Library">Library</button>
         <button class="nav-link" data-tab="Prompts">Prompts</button>
+        <button class="nav-link" data-tab="Datasets">Datasets</button>
         <button class="nav-link" data-tab="Replay">Replay</button>
         <button class="nav-link" data-tab="Settings">Settings</button>
       </nav>
@@ -46,6 +47,12 @@
       <span id="stale-pricing-text">Pricing for N model(s) hasn't been verified in over a week.</span>
       <button id="btn-stale-review" style="background:rgba(0,0,0,0.1); border:none; border-radius:4px; padding:4px 10px; cursor:pointer; font-weight:bold; color:#000;">Review in Settings</button>
       <button id="btn-stale-dismiss" style="background:none; border:none; cursor:pointer; font-size:16px; color:rgba(0,0,0,0.6); padding:0 4px; margin-left:auto;">&times;</button>
+    </div>
+
+    <div id="budget-warning-banner" class="banner" style="display:none; background:var(--accent-red); color:#fff; padding:10px 16px; font-size:13px; text-align:center; font-weight:600; display:flex; justify-content:center; align-items:center; gap:12px;">
+      <span>⚠️ <span id="budget-warning-text">N budget(s) near or over limit</span></span>
+      <button id="btn-budget-review" style="background:rgba(255,255,255,0.2); border:none; border-radius:4px; padding:4px 10px; cursor:pointer; font-weight:bold; color:#fff;">Review in Settings</button>
+      <button id="btn-budget-dismiss" style="background:none; border:none; cursor:pointer; font-size:16px; color:rgba(255,255,255,0.8); padding:0 4px; margin-left:auto;">&times;</button>
     </div>
 
     <!-- MAIN TWO-PANEL CONTENT -->
@@ -118,6 +125,18 @@
                 <span class="filter-text">Pinned only</span>
               </label>
             </div>
+            
+            <div class="filter-divider"></div>
+
+            <!-- ANNOTATIONS -->
+            <div class="filter-section">
+              <p class="filter-section-title">Annotations</p>
+              <select id="filter-annotation-rating" style="width: 100%; background: var(--bg-tertiary); color: var(--text-main); border: 1px solid var(--border-color); border-radius: 4px; padding: 4px; font-size: 12px; outline: none; margin-top: 4px;">
+                <option value="all">All traces</option>
+                <option value="thumbs_up">Thumbs up (👍) only</option>
+                <option value="thumbs_down">Thumbs down (👎) only</option>
+              </select>
+            </div>
           </div>
 
           <!-- MARKED (LIBRARY) FILTERS -->
@@ -172,9 +191,11 @@
         <div style="padding: 24px; max-width: 800px; margin: 0 auto; width: 100%;">
           <div style="display: flex; gap: 24px; margin-bottom: 24px;">
              <!-- Tab list for Settings -->
-             <div style="display: flex; gap: 16px; border-bottom: 1px solid var(--border-color); width: 100%; padding-bottom: 8px;">
-               <button class="settings-tab active" data-tab="Pricing" style="background:none; border:none; color:var(--text-main); font-weight:600; font-size:14px; cursor:pointer;">Pricing</button>
-             </div>
+              <div style="display: flex; gap: 16px; border-bottom: 1px solid var(--border-color); width: 100%; padding-bottom: 8px;">
+                <button class="settings-tab active" data-tab="Pricing" style="background:none; border:none; color:var(--text-main); font-weight:600; font-size:14px; cursor:pointer;">Pricing</button>
+                <button class="settings-tab" data-tab="Budgets" style="background:none; border:none; color:var(--text-light); font-weight:500; font-size:14px; cursor:pointer;">Budgets</button>
+                <button class="settings-tab" data-tab="Cost" style="background:none; border:none; color:var(--text-light); font-weight:500; font-size:14px; cursor:pointer;">Cost</button>
+              </div>
           </div>
           <div id="settings-content">
              <!-- Rendered by JS -->
@@ -258,6 +279,141 @@
         </div>
       </div>
 
+      <!-- DATASETS PANEL -->
+      <div id="datasets-panel" style="display: none; flex: 1; flex-direction: column; overflow-y: auto; background: var(--bg-primary);">
+        <div style="padding: 24px; max-width: 900px; margin: 0 auto; width: 100%;">
+          <h2 style="margin-top: 0; color: var(--text-main); display: flex; align-items: center; gap: 8px;">
+            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg>
+            Dataset Management
+          </h2>
+          
+          <div style="display: grid; grid-template-columns: 320px 1fr; gap: 24px; margin-top: 20px;">
+            <!-- Left Side: Datasets List & Create Form -->
+            <div style="display: flex; flex-direction: column; gap: 16px;">
+              
+              <!-- Form to Create New Dataset -->
+              <div style="background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 8px; padding: 16px;">
+                <h3 style="margin: 0 0 12px 0; font-size: 14px; color: var(--text-main);">Create Dataset</h3>
+                <form id="form-create-dataset" style="display: flex; flex-direction: column; gap: 12px;">
+                  <div>
+                    <label style="font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--text-light); display: block; margin-bottom: 4px;">Dataset Name</label>
+                    <input type="text" id="input-dataset-name" placeholder="e.g. classification_eval" required style="width: 100%; box-sizing: border-box; background: var(--bg-tertiary); color: var(--text-main); border: 1px solid var(--border-color); border-radius: 4px; padding: 6px 10px; font-size: 13px;">
+                  </div>
+                  <div>
+                    <label style="font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--text-light); display: block; margin-bottom: 4px;">Description (Optional)</label>
+                    <textarea id="textarea-dataset-desc" placeholder="Dataset description..." rows="3" style="width: 100%; box-sizing: border-box; background: var(--bg-tertiary); color: var(--text-main); border: 1px solid var(--border-color); border-radius: 4px; padding: 6px 10px; font-size: 13px; resize: vertical;"></textarea>
+                  </div>
+                  <button type="submit" class="btn-primary" style="width: 100%; justify-content: center; padding: 8px;">Create Dataset</button>
+                </form>
+              </div>
+
+              <!-- List of Registered Datasets -->
+              <div style="background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 8px; padding: 16px; flex: 1;">
+                <h3 style="margin: 0 0 12px 0; font-size: 14px; color: var(--text-main);">Registered Datasets</h3>
+                <div id="datasets-list-container" style="display: flex; flex-direction: column; gap: 8px; max-height: 400px; overflow-y: auto;">
+                  <!-- Dynamic datasets list -->
+                </div>
+              </div>
+
+            </div>
+
+            <!-- Right Side: Dataset Details & Items -->
+            <div style="background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 8px; padding: 20px; display: flex; flex-direction: column; gap: 16px; min-height: 450px;">
+              <div id="dataset-details-empty" style="display: flex; flex: 1; align-items: center; justify-content: center; color: var(--text-light); font-size: 13px;">
+                Select a dataset to view items and details.
+              </div>
+              <div id="dataset-details-content" style="display: none; flex-direction: column; gap: 16px; flex: 1;">
+                <div style="display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 1px solid var(--border-color); padding-bottom: 12px;">
+                  <div>
+                    <h3 id="dataset-details-name" style="margin: 0; color: var(--text-main); font-size: 18px;"></h3>
+                    <p id="dataset-details-desc" style="font-size: 13px; color: var(--text-light); margin: 4px 0 0 0;"></p>
+                  </div>
+                  <div style="display: flex; gap: 8px;">
+                    <button class="btn-primary" id="btn-dataset-add-selection" style="padding: 6px 12px; font-size: 12px; display: none;">
+                      Add Selection
+                    </button>
+                    <button class="btn-primary" id="btn-dataset-run-eval" style="padding: 6px 12px; font-size: 12px; background: var(--accent-green); border-color: var(--accent-green); display: inline-flex; align-items: center; gap: 4px;">
+                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
+                      Run Eval
+                    </button>
+                    <button class="btn-secondary" id="btn-dataset-delete" style="padding: 6px 12px; font-size: 12px; border-color: var(--accent-red); color: var(--accent-red);">
+                      Delete Dataset
+                    </button>
+                  </div>
+                </div>
+
+                <!-- Configure Eval Form -->
+                <div id="dataset-eval-form" style="display: none; background: var(--bg-tertiary); border: 1px solid var(--border-color); border-radius: 6px; padding: 16px; flex-direction: column; gap: 12px;">
+                  <h4 style="margin: 0; color: var(--text-main); font-size: 14px;">Configure Evaluation Run</h4>
+                  <div id="eval-form-baseline-info" style="display: none; background: rgba(59, 130, 246, 0.1); border: 1px solid var(--accent-blue); color: var(--text-main); border-radius: 4px; padding: 8px 12px; font-size: 12px; font-weight: 500; margin-bottom: 4px;"></div>
+                  <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
+                    <div>
+                      <label style="font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--text-light); display: block; margin-bottom: 4px;">Scorer</label>
+                      <select id="select-eval-scorer" style="width: 100%; background: var(--bg-primary); color: var(--text-main); border: 1px solid var(--border-color); border-radius: 4px; padding: 6px; font-size: 13px;">
+                        <option value="exact_match">Exact Match (Case-Insensitive)</option>
+                        <option value="contains">Contains Substring</option>
+                        <option value="regex">Regex Pattern</option>
+                        <option value="llm_judge">LLM Judge</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label style="font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--text-light); display: block; margin-bottom: 4px;">Model Override</label>
+                      <input type="text" id="input-eval-model" placeholder="e.g. gpt-4o or deepseek-chat" style="width: 100%; box-sizing: border-box; background: var(--bg-primary); color: var(--text-main); border: 1px solid var(--border-color); border-radius: 4px; padding: 6px 10px; font-size: 13px;">
+                    </div>
+                  </div>
+                  <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
+                    <div>
+                      <label style="font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--text-light); display: block; margin-bottom: 4px;">Provider</label>
+                      <select id="select-eval-provider" style="width: 100%; background: var(--bg-primary); color: var(--text-main); border: 1px solid var(--border-color); border-radius: 4px; padding: 6px; font-size: 13px;">
+                        <!-- Loaded dynamically -->
+                      </select>
+                    </div>
+                    <div>
+                      <label style="font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--text-light); display: block; margin-bottom: 4px;">Run Name (Optional)</label>
+                      <input type="text" id="input-eval-run-name" placeholder="Defaults to timestamped name" style="width: 100%; box-sizing: border-box; background: var(--bg-primary); color: var(--text-main); border: 1px solid var(--border-color); border-radius: 4px; padding: 6px 10px; font-size: 13px;">
+                    </div>
+                  </div>
+                  <div id="div-eval-rubric" style="display: none;">
+                    <label style="font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--text-light); display: block; margin-bottom: 4px;">LLM Judge Rubric</label>
+                    <textarea id="textarea-eval-rubric" placeholder="Does the actual response answer the same question as expected?" rows="2" style="width: 100%; box-sizing: border-box; background: var(--bg-primary); color: var(--text-main); border: 1px solid var(--border-color); border-radius: 4px; padding: 6px 10px; font-size: 13px; resize: vertical;"></textarea>
+                  </div>
+                  <div style="display: flex; gap: 8px; justify-content: flex-end; margin-top: 4px;">
+                    <button class="btn-secondary" id="btn-eval-cancel" style="padding: 6px 12px; font-size: 12px;">Cancel</button>
+                    <button class="btn-primary" id="btn-eval-submit" style="padding: 6px 12px; font-size: 12px;">Start Evaluation</button>
+                  </div>
+                </div>
+
+                <!-- Subtabs -->
+                <div style="display: flex; gap: 16px; border-bottom: 1px solid var(--border-color); padding-bottom: 8px; margin-bottom: 12px;">
+                  <button class="dataset-sub-tab active" data-subtab="items" style="background: none; border: none; color: var(--text-main); font-weight: 600; font-size: 13px; cursor: pointer; padding: 4px 0;">Dataset Items</button>
+                  <button class="dataset-sub-tab" data-subtab="history" style="background: none; border: none; color: var(--text-light); font-weight: 500; font-size: 13px; cursor: pointer; padding: 4px 0;">Eval History</button>
+                  <button class="dataset-sub-tab" id="tab-last-results" data-subtab="results" style="display: none; background: none; border: none; color: var(--text-light); font-weight: 500; font-size: 13px; cursor: pointer; padding: 4px 0;">Last Run Results</button>
+                </div>
+                
+                <!-- Content Containers -->
+                <div style="display: flex; flex-direction: column; gap: 12px; flex: 1; overflow-y: auto;" id="dataset-items-list">
+                  <!-- Dynamic items list -->
+                </div>
+
+                <div style="display: none; flex-direction: column; gap: 12px; flex: 1; overflow-y: auto;" id="dataset-eval-history">
+                  <!-- Dynamic eval runs list -->
+                </div>
+
+                <div style="display: none; flex-direction: column; gap: 16px; flex: 1; overflow-y: auto;" id="dataset-eval-results-view">
+                  <div id="eval-results-summary" style="background: var(--bg-tertiary); border: 1px solid var(--border-color); border-radius: 6px; padding: 16px;">
+                    <!-- Run Summary -->
+                  </div>
+                  <div style="display: flex; flex-direction: column; gap: 12px;" id="eval-results-details-table">
+                    <!-- Per-item Result Cards -->
+                  </div>
+                </div>
+              </div>
+            </div>
+
+          </div>
+        </div>
+      </div>
+
       <!-- RIGHT DETAIL PANEL -->
       <div id="detail-panel">
         <div id="detail-empty" style="display: flex; flex:1; align-items:center; justify-content:center; color:var(--text-light); font-size:13px;">
@@ -283,6 +439,19 @@
             <span style="font-size:11px; font-weight:700; color:var(--text-light); text-transform:uppercase; letter-spacing:0.1em; margin-right:4px;">Tags</span>
             <div id="detail-tags-list" style="display:flex; gap:6px; flex-wrap:wrap;"></div>
             <input type="text" id="add-tag-input" placeholder="+ Add tag" style="font-size:11px; padding:2px 8px; border:1px solid var(--border-color); border-radius:12px; outline:none; width:90px;">
+          </div>
+
+          <!-- Human Annotation Bar -->
+          <div style="padding: 12px 28px; border-bottom: 1px solid var(--border-color); display:flex; align-items:center; gap:16px; flex-wrap:wrap; background: var(--bg-tertiary);" id="detail-annotations-bar">
+            <span style="font-size:11px; font-weight:700; color:var(--text-light); text-transform:uppercase; letter-spacing:0.1em;">Annotation</span>
+            <div style="display:flex; gap:8px; align-items:center;">
+              <button class="annotation-rating-btn" id="btn-anno-up" style="background:none; border:1px solid var(--border-color); border-radius:4px; cursor:pointer; font-size:16px; padding:2px 8px; display:flex; align-items:center; justify-content:center; color:var(--text-light); transition: all 0.2s;" title="Thumbs Up">👍</button>
+              <button class="annotation-rating-btn" id="btn-anno-down" style="background:none; border:1px solid var(--border-color); border-radius:4px; cursor:pointer; font-size:16px; padding:2px 8px; display:flex; align-items:center; justify-content:center; color:var(--text-light); transition: all 0.2s;" title="Thumbs Down">👎</button>
+            </div>
+            <div id="anno-note-container" style="display:none; align-items:center; gap:8px; flex:1;">
+              <input type="text" id="input-anno-note" placeholder="Add annotation note..." style="font-size:12px; padding:4px 8px; border:1px solid var(--border-color); border-radius:4px; background:var(--bg-primary); color:var(--text-main); flex:1; outline:none;">
+              <button class="btn-primary" id="btn-save-anno-note" style="font-size:11px; padding:4px 8px;">Save Note</button>
+            </div>
           </div>
 
           <!-- Error Strip -->

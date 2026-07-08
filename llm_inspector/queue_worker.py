@@ -90,6 +90,14 @@ def _flush(conn, batch: list[dict]) -> None:
             f"[llm_inspector] WARNING: SQLite write failed for {len(batch)} event(s): {exc}",
             file=sys.stderr,
         )
+        return
+
+    # Budget check after successful write — fail-open
+    try:
+        from llm_inspector.budgets import check_budgets
+        check_budgets()
+    except Exception:
+        pass
 
 # ---------------------------------------------------------------------------
 # Public API

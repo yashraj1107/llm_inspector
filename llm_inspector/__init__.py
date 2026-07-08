@@ -34,6 +34,15 @@ from llm_inspector.prompts import (
     list_prompts,
     get_prompt_versions,
 )
+from llm_inspector.datasets import (
+    create_dataset,
+    add_to_dataset,
+    list_datasets,
+    get_dataset,
+)
+from llm_inspector.evals import run_eval, run_regression, compare_eval_runs
+from llm_inspector.annotations import annotate
+from llm_inspector.budgets import set_budget, get_budgets
 
 
 def auto() -> None:
@@ -64,5 +73,15 @@ __all__ = [
     "get_prompt",
     "list_prompts",
     "get_prompt_versions",
+    "create_dataset",
+    "add_to_dataset",
+    "list_datasets",
+    "get_dataset",
+    "run_eval",
+    "run_regression",
+    "compare_eval_runs",
+    "annotate",
+    "set_budget",
+    "get_budgets",
 ]
 __version__ = "0.4.0"

@@ -3,9 +3,10 @@
 // api.js — All fetch() calls to the backend.
 // No DOM manipulation here; functions return parsed JSON or throw on error.
 
-async function apiFetchTraces(search = '') {
+async function apiFetchTraces(search = '', rating = null) {
   let url = '/api/traces?limit=200';
   if (search) url += `&search=${encodeURIComponent(search)}`;
+  if (rating !== null) url += `&rating=${encodeURIComponent(rating)}`;
   const res = await fetch(url);
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return res.json();

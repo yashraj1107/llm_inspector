@@ -65,6 +65,82 @@ CREATE TABLE IF NOT EXISTS prompt_versions (
     created_at  TEXT NOT NULL,
     UNIQUE(prompt_id, version)
 );
+
+CREATE TABLE IF NOT EXISTS datasets (
+    id          TEXT PRIMARY KEY,  -- uuid4
+    name        TEXT NOT NULL UNIQUE,
+    description TEXT,
+    created_at  TEXT NOT NULL      -- ISO datetime string
+);
+
+CREATE TABLE IF NOT EXISTS dataset_items (
+    id              TEXT PRIMARY KEY,  -- uuid4
+    dataset_id      TEXT NOT NULL REFERENCES datasets(id),
+    trace_id        TEXT,              -- nullable reference to trace
+    input_json      TEXT NOT NULL,     -- frozen copy of request_json
+    expected_output TEXT,              -- plain text expected output
+    created_at      TEXT NOT NULL      -- ISO datetime string
+);
+
+CREATE TABLE IF NOT EXISTS eval_runs (
+    id             TEXT PRIMARY KEY,  -- uuid4
+    dataset_id     TEXT NOT NULL REFERENCES datasets(id),
+    name           TEXT NOT NULL,
+    model          TEXT,              -- model used for this eval run
+    provider       TEXT,              -- provider used
+    prompt_id      TEXT,              -- optional: which prompt version was tested
+    prompt_version INTEGER,
+    status         TEXT NOT NULL DEFAULT 'pending', -- pending/running/complete/failed
+    started_at     TEXT NOT NULL,
+    completed_at   TEXT,
+    total_items    INTEGER DEFAULT 0,
+    passed_items   INTEGER DEFAULT 0,
+    failed_items   INTEGER DEFAULT 0,
+    baseline_run_id TEXT
+);
+
+CREATE TABLE IF NOT EXISTS eval_results (
+    id             TEXT PRIMARY KEY,  -- uuid4
+    eval_run_id    TEXT NOT NULL REFERENCES eval_runs(id),
+    item_id        TEXT NOT NULL REFERENCES dataset_items(id),
+    trace_id       TEXT,              -- the new trace created during eval
+    scorer_type    TEXT NOT NULL,     -- exact_match/contains/regex/llm_judge
+    score          REAL,              -- 0.0 to 1.0
+    passed         INTEGER NOT NULL DEFAULT 0,  -- 0 or 1
+    rationale      TEXT,              -- explanation (mainly for llm_judge)
+    created_at     TEXT NOT NULL      -- ISO datetime string
+);
+
+CREATE TABLE IF NOT EXISTS annotations (
+    id          TEXT PRIMARY KEY,  -- uuid4
+    trace_id    TEXT NOT NULL UNIQUE,  -- one annotation per trace
+    rating      INTEGER NOT NULL,  -- 1 (thumbs up) or -1 (thumbs down)
+    note        TEXT,              -- optional free text
+    created_at  TEXT NOT NULL,
+    updated_at  TEXT NOT NULL      -- ISO datetime string
+);
+
+CREATE TABLE IF NOT EXISTS budgets (
+    id              TEXT PRIMARY KEY,  -- uuid4
+    scope_type      TEXT NOT NULL,  -- "global"/"provider"/"tag"/"user"
+    scope_value     TEXT,           -- NULL for global, provider name for provider, tag string for tag, user_id for user
+    threshold       REAL NOT NULL,  -- spend limit in USD
+    period          TEXT NOT NULL,  -- "day"/"week"/"month"/"all_time"
+    notify_webhook  TEXT,           -- webhook URL to POST to (nullable)
+    notify_slack    TEXT,           -- Slack webhook URL (nullable)
+    created_at      TEXT NOT NULL,
+    UNIQUE(scope_type, scope_value, period)
+);
+
+CREATE TABLE IF NOT EXISTS alert_log (
+    id              TEXT PRIMARY KEY,  -- uuid4
+    budget_id       TEXT NOT NULL REFERENCES budgets(id),
+    triggered_at    TEXT NOT NULL,
+    current_spend   REAL NOT NULL,
+    threshold       REAL NOT NULL,
+    acknowledged    INTEGER DEFAULT 0,  -- 0 or 1
+    message         TEXT
+);
 """
 
 _INSERT_SQL = """
@@ -114,7 +190,8 @@ def get_connection() -> sqlite3.Connection:
         "ALTER TABLE traces ADD COLUMN tool_calls TEXT;",
         "ALTER TABLE traces ADD COLUMN ttft_ms INTEGER;",
         "ALTER TABLE traces ADD COLUMN prompt_id TEXT;",
-        "ALTER TABLE traces ADD COLUMN prompt_version INTEGER;"
+        "ALTER TABLE traces ADD COLUMN prompt_version INTEGER;",
+        "ALTER TABLE eval_runs ADD COLUMN baseline_run_id TEXT;"
     ]:
         try:
             conn.execute(alter_sql)

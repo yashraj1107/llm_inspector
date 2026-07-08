@@ -189,6 +189,309 @@ def api_get_prompt(name: str):
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
 
+class DatasetCreateRequest(BaseModel):
+    name: str
+    description: Optional[str] = None
+
+class DatasetAddItemsRequest(BaseModel):
+    trace_ids: List[str]
+
+class DatasetSetExpectedRequest(BaseModel):
+    expected_output: str
+
+@app.get("/api/datasets")
+def api_list_datasets():
+    from llm_inspector.datasets import list_datasets
+    return list_datasets()
+
+@app.post("/api/datasets")
+def api_create_dataset(req: DatasetCreateRequest):
+    from llm_inspector.datasets import create_dataset
+    try:
+        return create_dataset(req.name, req.description)
+    except ValueError as e:
+        raise HTTPException(status_code=409, detail=str(e))
+
+@app.get("/api/datasets/{name}")
+def api_get_dataset(name: str):
+    from llm_inspector.datasets import get_dataset
+    try:
+        return get_dataset(name)
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+@app.post("/api/datasets/{name}/items")
+def api_add_to_dataset(name: str, req: DatasetAddItemsRequest):
+    from llm_inspector.datasets import add_to_dataset
+    try:
+        return add_to_dataset(name, req.trace_ids)
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+@app.put("/api/datasets/{name}/items/{item_id}/expected")
+def api_set_expected_output(name: str, item_id: str, req: DatasetSetExpectedRequest):
+    from llm_inspector.datasets import set_expected_output
+    try:
+        set_expected_output(name, item_id, req.expected_output)
+        return {"status": "ok"}
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+@app.delete("/api/datasets/{name}")
+def api_delete_dataset(name: str):
+    from llm_inspector.datasets import delete_dataset
+    try:
+        delete_dataset(name)
+        return {"status": "ok"}
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+class EvalRunRequest(BaseModel):
+    dataset_name: str
+    scorer: str
+    model: Optional[str] = None
+    provider: Optional[str] = None
+    run_name: Optional[str] = None
+    rubric: Optional[str] = None
+
+@app.post("/api/evals/run")
+def api_run_eval(req: EvalRunRequest):
+    from llm_inspector.evals import run_eval
+    try:
+        return run_eval(
+            dataset_name=req.dataset_name,
+            scorer=req.scorer,
+            model=req.model,
+            provider=req.provider,
+            run_name=req.run_name,
+            rubric=req.rubric
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+@app.get("/api/evals")
+def api_list_eval_runs():
+    conn = _get_conn()
+    try:
+        rows = conn.execute(
+            """
+            SELECT r.id, r.dataset_id, r.name, r.model, r.provider, r.prompt_id, r.prompt_version,
+                   r.status, r.started_at, r.completed_at, r.total_items, r.passed_items, r.failed_items,
+                   d.name as dataset_name
+            FROM eval_runs r
+            JOIN datasets d ON r.dataset_id = d.id
+            ORDER BY r.started_at DESC
+            """
+        ).fetchall()
+        return [dict(r) for r in rows]
+    finally:
+        conn.close()
+
+@app.get("/api/evals/{eval_run_id}")
+def api_get_eval_run(eval_run_id: str):
+    conn = _get_conn()
+    try:
+        run_row = conn.execute(
+            """
+            SELECT r.id, r.dataset_id, r.name, r.model, r.provider, r.prompt_id, r.prompt_version,
+                   r.status, r.started_at, r.completed_at, r.total_items, r.passed_items, r.failed_items,
+                   d.name as dataset_name
+            FROM eval_runs r
+            JOIN datasets d ON r.dataset_id = d.id
+            WHERE r.id = ?
+            """,
+            (eval_run_id,)
+        ).fetchone()
+        if not run_row:
+            raise HTTPException(status_code=404, detail="Eval run not found")
+            
+        results_rows = conn.execute(
+            """
+            SELECT res.id, res.eval_run_id, res.item_id, res.trace_id, res.scorer_type,
+                   res.score, res.passed, res.rationale, res.created_at,
+                   item.input_json, item.expected_output,
+                   t.response_json
+            FROM eval_results res
+            JOIN dataset_items item ON res.item_id = item.id
+            LEFT JOIN traces t ON res.trace_id = t.id
+            WHERE res.eval_run_id = ?
+            ORDER BY res.created_at ASC
+            """,
+            (eval_run_id,)
+        ).fetchall()
+        
+        results = []
+        for r in results_rows:
+            try:
+                parsed_input = json.loads(r["input_json"])
+            except Exception:
+                parsed_input = r["input_json"]
+            
+            parsed_response = None
+            if r["response_json"]:
+                try:
+                    parsed_response = json.loads(r["response_json"])
+                except Exception:
+                    parsed_response = r["response_json"]
+                    
+            results.append({
+                "id": r["id"],
+                "eval_run_id": r["eval_run_id"],
+                "item_id": r["item_id"],
+                "trace_id": r["trace_id"],
+                "scorer_type": r["scorer_type"],
+                "score": r["score"],
+                "passed": bool(r["passed"]),
+                "rationale": r["rationale"],
+                "created_at": r["created_at"],
+                "input_json": parsed_input,
+                "expected_output": r["expected_output"],
+                "response_json": parsed_response
+            })
+            
+        run_data = dict(run_row)
+        run_data["results"] = results
+        return run_data
+    finally:
+        conn.close()
+
+class EvalRegressionRequest(BaseModel):
+    dataset_name: str
+    baseline_run_id: str
+    scorer: str
+    model: Optional[str] = None
+    provider: Optional[str] = None
+    run_name: Optional[str] = None
+    rubric: Optional[str] = None
+
+@app.post("/api/evals/regression")
+def api_run_regression(req: EvalRegressionRequest):
+    from llm_inspector.evals import run_regression
+    try:
+        return run_regression(
+            dataset_name=req.dataset_name,
+            baseline_run_id=req.baseline_run_id,
+            scorer=req.scorer,
+            model=req.model,
+            provider=req.provider,
+            run_name=req.run_name,
+            rubric=req.rubric
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+@app.get("/api/evals/{eval_run_id}/compare/{baseline_run_id}")
+def api_compare_eval_runs(eval_run_id: str, baseline_run_id: str):
+    from llm_inspector.evals import compare_eval_runs
+    try:
+        return compare_eval_runs(baseline_run_id=baseline_run_id, new_run_id=eval_run_id)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+class AnnotateRequest(BaseModel):
+    rating: int
+    note: Optional[str] = None
+
+@app.post("/api/traces/{trace_id}/annotate")
+def api_annotate(trace_id: str, req: AnnotateRequest):
+    from llm_inspector.annotations import annotate
+    if req.rating not in (1, -1):
+        raise HTTPException(status_code=400, detail="Rating must be either 1 or -1")
+    try:
+        return annotate(trace_id, req.rating, req.note)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+@app.get("/api/traces/{trace_id}/annotation")
+def api_get_annotation(trace_id: str):
+    from llm_inspector.annotations import get_annotation
+    anno = get_annotation(trace_id)
+    if anno is None:
+        raise HTTPException(status_code=404, detail="No annotation found for this trace")
+    return anno
+
+@app.delete("/api/traces/{trace_id}/annotation")
+def api_delete_annotation(trace_id: str):
+    from llm_inspector.annotations import delete_annotation
+    delete_annotation(trace_id)
+    return {"deleted": True}
+
+@app.get("/api/annotations")
+def api_list_annotations(rating: Optional[int] = Query(default=None)):
+    from llm_inspector.annotations import list_annotations
+    try:
+        return list_annotations(rating)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+class BudgetRequest(BaseModel):
+    scope_type: str
+    threshold: float
+    period: str
+    scope_value: Optional[str] = None
+    notify_webhook: Optional[str] = None
+    notify_slack: Optional[str] = None
+
+@app.get("/api/budgets")
+def api_get_budgets():
+    from llm_inspector.budgets import get_budgets
+    return get_budgets()
+
+@app.post("/api/budgets")
+def api_post_budget(req: BudgetRequest):
+    from llm_inspector.budgets import set_budget
+    try:
+        return set_budget(
+            scope_type=req.scope_type,
+            threshold=req.threshold,
+            period=req.period,
+            scope_value=req.scope_value,
+            notify_webhook=req.notify_webhook,
+            notify_slack=req.notify_slack
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+@app.delete("/api/budgets/{budget_id}")
+def api_delete_budget(budget_id: str):
+    from llm_inspector.budgets import delete_budget
+    delete_budget(budget_id)
+    return {"deleted": True}
+
+@app.get("/api/budgets/alerts")
+def api_get_alerts(acknowledged: Optional[int] = Query(default=None)):
+    from llm_inspector.budgets import get_alert_log
+    logs = get_alert_log()
+    if acknowledged is not None:
+        logs = [log for log in logs if int(log["acknowledged"]) == acknowledged]
+    return logs
+
+@app.post("/api/budgets/alerts/{alert_id}/acknowledge")
+def api_acknowledge_alert(alert_id: str):
+    from llm_inspector.budgets import acknowledge_alert
+    acknowledge_alert(alert_id)
+    return {"acknowledged": True}
+
+@app.get("/api/attribution/users")
+def api_get_attribution_users(period: str = Query(default="all_time"), limit: int = Query(default=20)):
+    from llm_inspector.attribution import get_cost_by_user
+    return get_cost_by_user(period=period, limit=limit)
+
+@app.get("/api/attribution/tags")
+def api_get_attribution_tags(period: str = Query(default="all_time"), limit: int = Query(default=20)):
+    from llm_inspector.attribution import get_cost_by_tag
+    return get_cost_by_tag(period=period, limit=limit)
+
+@app.get("/api/attribution/providers")
+def api_get_attribution_providers(period: str = Query(default="all_time")):
+    from llm_inspector.attribution import get_cost_by_provider
+    return get_cost_by_provider(period=period)
+
+@app.get("/api/attribution/timeline")
+def api_get_attribution_timeline(period: str = Query(default="week"), granularity: str = Query(default="day")):
+    from llm_inspector.attribution import get_cost_timeline
+    return get_cost_timeline(period=period, granularity=granularity)
+
 @app.get("/", include_in_schema=False)
 def serve_index() -> FileResponse:
     """Serve the dashboard SPA."""
@@ -203,6 +506,7 @@ def list_traces(
     search: Optional[str] = Query(default=None, description="Search request/response JSON text"),
     include_demo: bool = Query(default=False, description="Include demo traces"),
     root_trace_id: Optional[str] = Query(default=None, description="Filter by root_trace_id"),
+    rating: Optional[int] = Query(default=None, description="Filter by annotation rating (1 or -1)"),
 ):
     """
     Return a JSON array of trace summaries, newest first.
@@ -229,15 +533,21 @@ def list_traces(
         if not include_demo:
             where_clauses.append("(tags IS NULL OR tags NOT LIKE '%demo%')")
 
+        from_sql = "traces"
+        if rating is not None:
+            from_sql = "traces JOIN annotations ON traces.id = annotations.trace_id"
+            where_clauses.append("annotations.rating = ?")
+            params.append(rating)
+
         where_sql = ("WHERE " + " AND ".join(where_clauses)) if where_clauses else ""
         params.append(limit)
 
         rows = conn.execute(
             f"""
-            SELECT id, provider, model, status, latency_ms,
+            SELECT traces.id, provider, model, status, latency_ms,
                    timestamp, prompt_tokens, completion_tokens, error_message, pinned, tags,
                    parent_trace_id, root_trace_id, span_type
-            FROM traces
+            FROM {from_sql}
             {where_sql}
             ORDER BY timestamp DESC
             LIMIT ?
@@ -292,8 +602,7 @@ def get_trace(trace_id: str):
 
         d = dict(row)
         pricing_map = _get_pricing_map(conn)
-        
-        return {
+        res_dict = {
             "id":                d["id"],
             "timestamp":         _ts_to_iso(d["timestamp"]),
             "provider":          d["provider"],
@@ -315,7 +624,16 @@ def get_trace(trace_id: str):
             "span_type":         d["span_type"],
             "ttft_ms":           d["ttft_ms"],
             "tool_calls":        _safe_parse_json(d["tool_calls"]) if d["tool_calls"] else None,
+            "annotation":        None
         }
+        from llm_inspector.annotations import get_annotation
+        anno = get_annotation(trace_id)
+        if anno:
+            res_dict["annotation"] = {
+                "rating": anno["rating"],
+                "note": anno["note"]
+            }
+        return res_dict
     finally:
         conn.close()
 
