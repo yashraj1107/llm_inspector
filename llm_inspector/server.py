@@ -424,6 +424,12 @@ def api_list_annotations(rating: Optional[int] = Query(default=None)):
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
+class RetentionDaysRequest(BaseModel):
+    retention_days: int
+
+class PurgeRequest(BaseModel):
+    dry_run: Optional[bool] = True
+
 class BudgetRequest(BaseModel):
     scope_type: str
     threshold: float
@@ -471,6 +477,46 @@ def api_acknowledge_alert(alert_id: str):
     from llm_inspector.budgets import acknowledge_alert
     acknowledge_alert(alert_id)
     return {"acknowledged": True}
+
+@app.get("/api/anomalies/check")
+def api_check_anomalies():
+    from llm_inspector.anomalies import run_anomaly_checks
+    return run_anomaly_checks()
+
+@app.get("/api/alerts")
+def api_get_combined_alerts(acknowledged: Optional[int] = Query(default=None),
+                            alert_type: Optional[str] = Query(default=None)):
+    from llm_inspector.budgets import get_alert_log
+    logs = get_alert_log()
+    if acknowledged is not None:
+        logs = [log for log in logs if int(log["acknowledged"]) == acknowledged]
+    if alert_type is not None:
+        logs = [log for log in logs if log["alert_type"] == alert_type]
+    return logs
+
+@app.get("/api/settings/retention")
+def api_get_retention():
+    from llm_inspector.retention import get_retention_days
+    days = get_retention_days()
+    return {
+        "retention_days": days,
+        "message": "Keep forever" if days == 0 else f"{days} days"
+    }
+
+@app.post("/api/settings/retention")
+def api_post_retention(req: RetentionDaysRequest):
+    from llm_inspector.retention import set_retention_days
+    try:
+        set_retention_days(req.retention_days)
+        return {"success": True}
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+@app.post("/api/retention/purge")
+def api_post_purge(req: PurgeRequest):
+    from llm_inspector.retention import purge_old_traces
+    dry = req.dry_run if req.dry_run is not None else True
+    return purge_old_traces(dry_run=dry)
 
 @app.get("/api/attribution/users")
 def api_get_attribution_users(period: str = Query(default="all_time"), limit: int = Query(default=20)):
@@ -624,6 +670,7 @@ def get_trace(trace_id: str):
             "span_type":         d["span_type"],
             "ttft_ms":           d["ttft_ms"],
             "tool_calls":        _safe_parse_json(d["tool_calls"]) if d["tool_calls"] else None,
+            "redacted":          d["redacted"] if "redacted" in d else 0,
             "annotation":        None
         }
         from llm_inspector.annotations import get_annotation

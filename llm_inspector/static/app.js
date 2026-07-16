@@ -100,6 +100,7 @@ async function init() {
   _availableEnvProviders = providers;
   await fetchData();
   fetchCostStats();
+  refreshAlertsBell();
 }
 
 async function fetchCostStats() {
@@ -217,6 +218,7 @@ function attachStaticListeners() {
       if (activeName === 'Pricing') renderSettingsTab();
       else if (activeName === 'Budgets') renderBudgetsTab();
       else if (activeName === 'Cost') renderCostTab();
+      else if (activeName === 'Retention') renderRetentionTab();
       return;
     } else if (tabName === 'Prompts') {
       sidebar.style.display = 'none';
@@ -290,6 +292,27 @@ function attachStaticListeners() {
     }
   });
 
+  // Alerts Bell Dropdown Toggle Event Listeners
+  const bellBtn = document.getElementById('btn-alerts-bell');
+  const bellDropdown = document.getElementById('alerts-bell-dropdown');
+  
+  if (bellBtn && bellDropdown) {
+    bellBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const open = bellDropdown.style.display === 'flex';
+      bellDropdown.style.display = open ? 'none' : 'flex';
+      if (!open) {
+        refreshAlertsBell();
+      }
+    });
+    
+    document.addEventListener('click', (e) => {
+      if (!e.target.closest('#alerts-center-wrapper')) {
+        bellDropdown.style.display = 'none';
+      }
+    });
+  }
+
   // Settings Sub-tab Event Listeners
   const settingsTabs = document.querySelectorAll('.settings-tab');
   settingsTabs.forEach(tab => {
@@ -310,6 +333,8 @@ function attachStaticListeners() {
         renderBudgetsTab();
       } else if (subTab === 'Cost') {
         renderCostTab();
+      } else if (subTab === 'Retention') {
+        renderRetentionTab();
       }
     });
   });
@@ -689,6 +714,7 @@ async function fetchData() {
 
     renderSidebar();  // trace-list.js
     applyFilters();
+    refreshAlertsBell();
   } catch (err) {
     els.listContainer.innerHTML = `<div class="empty-msg" style="padding:20px; color:var(--accent-red)">Error loading traces: ${err.message}</div>`;
   }
@@ -812,6 +838,31 @@ function renderDetail() {
 
   els.detailBadge.className = `detail-badge ${isOk ? 'ok' : 'error'}`;
   els.detailBadge.textContent = isOk ? 'Succeeded' : (t.failure_type ? `Failed: ${t.failure_type}` : 'Failed');
+
+  let redactedBadge = document.getElementById('detail-redacted-badge');
+  if (t.redacted === 1) {
+    if (!redactedBadge) {
+      redactedBadge = document.createElement('span');
+      redactedBadge.id = 'detail-redacted-badge';
+      redactedBadge.style.background = 'var(--bg-tertiary)';
+      redactedBadge.style.color = 'var(--text-light)';
+      redactedBadge.style.border = '1px solid var(--border-color)';
+      redactedBadge.style.padding = '2px 6px';
+      redactedBadge.style.borderRadius = '4px';
+      redactedBadge.style.fontSize = '10px';
+      redactedBadge.style.fontWeight = '600';
+      redactedBadge.style.marginRight = '8px';
+      redactedBadge.style.display = 'inline-block';
+      redactedBadge.textContent = '🔒 Redacted';
+      els.detailBadge.after(redactedBadge);
+    }
+    redactedBadge.style.display = 'inline-block';
+  } else {
+    if (redactedBadge) {
+      redactedBadge.style.display = 'none';
+    }
+  }
+
   els.detailModel.textContent = t.model;
   els.detailProvider.textContent = t.provider;
 
@@ -2210,8 +2261,65 @@ async function renderBudgetsTab() {
             <button type="submit" class="btn-primary" style="width: 100%; justify-content: center; padding: 8px;">Set Budget Limit</button>
           </form>
         </div>
+
+        <div style="background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 8px; padding: 20px; align-self: start; display: flex; flex-direction: column; gap: 16px; margin-top:16px; width: 100%; box-sizing: border-box;">
+          <h3 style="margin: 0; font-size: 15px; color: var(--text-main); display:flex; align-items:center; gap:6px;">
+            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+            Anomaly Detection
+          </h3>
+          <div style="font-size:12px; color:var(--text-medium); display:flex; flex-direction:column; gap:8px;">
+            <div style="display:flex; justify-content:space-between; border-bottom: 1px dashed var(--border-color); padding-bottom:6px;">
+              <span>Latency Spike</span>
+              <strong style="color:var(--text-main);">2.0x (24h window)</strong>
+            </div>
+            <div style="display:flex; justify-content:space-between; border-bottom: 1px dashed var(--border-color); padding-bottom:6px;">
+              <span>Error Rate</span>
+              <strong style="color:var(--text-main);">&gt;25% (1h window)</strong>
+            </div>
+            <div style="display:flex; justify-content:space-between; border-bottom: 1px dashed var(--border-color); padding-bottom:6px;">
+              <span>Cost Anomaly</span>
+              <strong style="color:var(--text-main);">3.0x (24h window)</strong>
+            </div>
+          </div>
+          <button id="btn-check-anomalies-now" class="btn-secondary" style="width: 100%; justify-content: center; padding: 6px; font-size:12px;">Check Now</button>
+          <div id="check-anomalies-result" style="display:none; font-size:11px; padding:8px; border-radius:4px; background:var(--bg-tertiary); border:1px solid var(--border-color); color:var(--text-medium); max-height: 120px; overflow-y: auto;"></div>
+        </div>
       </div>
     `;
+
+    // Wire Check Now button
+    const checkBtn = document.getElementById('btn-check-anomalies-now');
+    const checkResult = document.getElementById('check-anomalies-result');
+    if (checkBtn && checkResult) {
+      checkBtn.addEventListener('click', async () => {
+        checkBtn.disabled = true;
+        checkBtn.textContent = 'Checking...';
+        checkResult.style.display = 'none';
+        checkResult.innerHTML = '';
+        try {
+          const res = await fetch('/api/anomalies/check');
+          if (!res.ok) throw new Error(await res.text());
+          const anomalies = await res.json();
+          checkResult.style.display = 'block';
+          if (anomalies.length === 0) {
+            checkResult.innerHTML = '<span style="color:var(--accent-green); font-weight:600;">No anomalies detected.</span>';
+          } else {
+            checkResult.innerHTML = anomalies.map(a => `
+              <div style="margin-bottom:6px; border-bottom:1px solid var(--border-color); padding-bottom:4px; color:var(--accent-red);">
+                <strong>${a.type.toUpperCase()}:</strong> ${esc(a.message)}
+              </div>
+            `).join('');
+          }
+          await refreshAlertsBell();
+        } catch (err) {
+          checkResult.style.display = 'block';
+          checkResult.innerHTML = `<span style="color:var(--accent-red);">Error: ${esc(err.message)}</span>`;
+        } finally {
+          checkBtn.disabled = false;
+          checkBtn.textContent = 'Check Now';
+        }
+      });
+    }
 
     const scopeSelect = document.getElementById('select-budget-scope');
     const scopeValueDiv = document.getElementById('div-budget-value');
@@ -2487,6 +2595,207 @@ async function renderCostTab() {
 
   } catch (err) {
     container.innerHTML = `<div style="color:var(--accent-red); font-size:13px;">Error: ${esc(err.message)}</div>`;
+  }
+}
+
+async function refreshAlertsBell() {
+  try {
+    const res = await fetch('/api/alerts?acknowledged=0');
+    if (!res.ok) return;
+    const alerts = await res.json();
+    
+    const badge = document.getElementById('alerts-badge-count');
+    if (badge) {
+      if (alerts.length > 0) {
+        badge.textContent = alerts.length;
+        badge.style.display = 'flex';
+      } else {
+        badge.style.display = 'none';
+      }
+    }
+    
+    const listContainer = document.getElementById('alerts-bell-list');
+    if (listContainer) {
+      if (alerts.length === 0) {
+        listContainer.innerHTML = '<div style="padding:16px; color:var(--text-light); text-align:center; font-size:12px;">No unacknowledged alerts</div>';
+      } else {
+        listContainer.innerHTML = alerts.map(a => {
+          const timeStr = new Date(a.triggered_at + 'Z').toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'});
+          const isAnomaly = a.alert_type === 'anomaly';
+          const badgeBg = isAnomaly ? 'rgba(239, 68, 68, 0.15)' : 'rgba(245, 158, 11, 0.15)';
+          const badgeColor = isAnomaly ? 'var(--accent-red)' : 'var(--accent-orange)';
+          const typeLbl = isAnomaly ? 'Anomaly' : 'Budget';
+          
+          return `
+            <div style="padding:10px 16px; border-bottom:1px solid var(--border-color); display:flex; justify-content:space-between; align-items:start; gap:12px;">
+              <div style="flex:1;">
+                <div style="display:flex; gap:6px; align-items:center; margin-bottom:4px;">
+                  <span style="background:${badgeBg}; color:${badgeColor}; font-size:9px; font-weight:700; padding:1px 4px; border-radius:4px; text-transform:uppercase;">${typeLbl}</span>
+                  <span style="font-size:10px; color:var(--text-light);">${timeStr}</span>
+                </div>
+                <p style="margin:0; font-size:12px; color:var(--text-main); font-weight:500; line-height:1.4;">${esc(a.message)}</p>
+              </div>
+              <button class="btn-primary btn-bell-ack-alert" data-id="${a.alert_id}" style="padding:3px 6px; font-size:10px; flex-shrink:0;">Ack</button>
+            </div>
+          `;
+        }).join('');
+        
+        Array.from(listContainer.querySelectorAll('.btn-bell-ack-alert')).forEach(btn => {
+          btn.addEventListener('click', async (e) => {
+            e.stopPropagation();
+            const id = btn.dataset.id;
+            try {
+              const res = await fetch(`/api/budgets/alerts/${id}/acknowledge`, { method: 'POST' });
+              if (!res.ok) throw new Error(await res.text());
+              await refreshAlertsBell();
+              const activeSubtab = document.querySelector('.settings-tab.active');
+              if (activeSubtab && activeSubtab.dataset.tab === 'Budgets') {
+                renderBudgetsTab();
+              }
+            } catch (err) {
+              alert('Error acknowledging alert: ' + err.message);
+            }
+          });
+        });
+      }
+    }
+  } catch (e) {
+    console.error('Error refreshing alerts bell:', e);
+  }
+}
+
+async function renderRetentionTab() {
+  const container = document.getElementById('settings-content');
+  container.innerHTML = '<div style="color:var(--text-light); font-size:13px;">Loading retention settings...</div>';
+
+  try {
+    const res = await fetch('/api/settings/retention');
+    if (!res.ok) throw new Error(await res.text());
+    const data = await res.json();
+    const days = data.retention_days;
+
+    const statusText = days === 0 
+      ? 'Retention disabled (traces kept forever)' 
+      : `Traces older than <strong style="color:var(--accent-orange);">${days} days</strong> are automatically purged once per hour.`;
+
+    container.innerHTML = `
+      <div style="display: flex; flex-direction: column; gap: 24px; max-width:600px;">
+        <div style="background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 8px; padding: 20px; display:flex; flex-direction:column; gap:16px;">
+          <h3 style="margin: 0; font-size: 15px; color: var(--text-main); display:flex; align-items:center; gap:6px;">
+            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22c5.523 0 10-4.477 10-10S17.523 2 12 2 2 6.477 2 12s4.477 10 10 10z"/><path d="M12 6v6l4 2"/></svg>
+            Trace Retention Policy
+          </h3>
+          <p style="margin:0; font-size:13px; color:var(--text-medium);">${statusText}</p>
+          
+          <form id="form-save-retention" style="display:flex; flex-direction:column; gap:12px; margin-top:8px;">
+            <div>
+              <label style="font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--text-light); display: block; margin-bottom: 6px;">Retention Period (Days)</label>
+              <div style="display:flex; gap:10px;">
+                <input type="number" id="input-retention-days" min="0" value="${days}" required style="width: 120px; background: var(--bg-tertiary); color: var(--text-main); border: 1px solid var(--border-color); border-radius: 4px; padding: 6px 10px; font-size: 13px;">
+                <button type="submit" class="btn-primary" style="padding: 6px 16px;">Save Settings</button>
+              </div>
+              <span style="font-size:11px; color:var(--text-light); display:block; margin-top:4px;">Set to 0 to retain all traces indefinitely.</span>
+            </div>
+          </form>
+        </div>
+
+        <div style="background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 8px; padding: 20px; display:flex; flex-direction:column; gap:16px;">
+          <h3 style="margin: 0; font-size: 15px; color: var(--text-main); display:flex; align-items:center; gap:6px;">
+            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>
+            Manual Database Purge
+          </h3>
+          <p style="margin:0; font-size:13px; color:var(--text-medium);">Trigger an immediate cleanup of traces older than your configured retention window.</p>
+          
+          <div style="display:flex; gap:12px; margin-top:8px;">
+            <button id="btn-retention-preview" class="btn-secondary" style="padding: 6px 16px;">Preview Purge</button>
+            <button id="btn-retention-purge-now" class="btn-secondary" style="padding: 6px 16px; color:var(--accent-red); border-color:var(--accent-red);">Purge Now</button>
+          </div>
+          
+          <div id="retention-action-result" style="display:none; font-size:12px; padding:12px; border-radius:6px; background:var(--bg-tertiary); border:1px solid var(--border-color); color:var(--text-medium);"></div>
+        </div>
+      </div>
+    `;
+
+    document.getElementById('form-save-retention').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const val = parseInt(document.getElementById('input-retention-days').value, 10);
+      try {
+        const saveRes = await fetch('/api/settings/retention', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ retention_days: val })
+        });
+        if (!saveRes.ok) throw new Error(await saveRes.text());
+        alert('Retention settings saved successfully.');
+        renderRetentionTab();
+      } catch (err) {
+        alert('Error saving settings: ' + err.message);
+      }
+    });
+
+    document.getElementById('btn-retention-preview').addEventListener('click', async () => {
+      const resultDiv = document.getElementById('retention-action-result');
+      resultDiv.style.display = 'none';
+      resultDiv.innerHTML = 'Calculating...';
+      try {
+        const previewRes = await fetch('/api/retention/purge', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ dry_run: true })
+        });
+        if (!previewRes.ok) throw new Error(await previewRes.text());
+        const info = await previewRes.json();
+        resultDiv.style.display = 'block';
+        if (info.retention_days === 0) {
+          resultDiv.innerHTML = `<span style="color:var(--text-light); font-weight:600;">No purge possible: Keep forever is enabled.</span>`;
+        } else {
+          resultDiv.innerHTML = `
+            <div style="font-weight:600; color:var(--text-main); margin-bottom:6px;">Preview Results:</div>
+            <div>This would delete <strong style="color:var(--accent-red);">${info.deleted}</strong> trace(s) older than ${info.retention_days} days.</div>
+            <div style="font-size:11px; color:var(--text-light); margin-top:4px;">Affected dependent records: ${info.cascaded.annotations} annotations, ${info.cascaded.eval_results} evaluation results.</div>
+          `;
+        }
+      } catch (err) {
+        resultDiv.style.display = 'block';
+        resultDiv.innerHTML = `<span style="color:var(--accent-red);">Error: ${esc(err.message)}</span>`;
+      }
+    });
+
+    document.getElementById('btn-retention-purge-now').addEventListener('click', async () => {
+      const resultDiv = document.getElementById('retention-action-result');
+      resultDiv.style.display = 'none';
+      
+      if (!confirm('Are you sure you want to permanently delete all traces older than the retention window? This action is destructive.')) {
+        return;
+      }
+      
+      resultDiv.style.display = 'block';
+      resultDiv.innerHTML = 'Executing purge...';
+      try {
+        const purgeRes = await fetch('/api/retention/purge', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ dry_run: false })
+        });
+        if (!purgeRes.ok) throw new Error(await purgeRes.text());
+        const info = await purgeRes.json();
+        if (info.retention_days === 0) {
+          resultDiv.innerHTML = `<span style="color:var(--text-light); font-weight:600;">No purge executed: Keep forever is enabled.</span>`;
+        } else {
+          resultDiv.innerHTML = `
+            <div style="font-weight:600; color:var(--accent-green); margin-bottom:6px;">Purge Complete!</div>
+            <div>Successfully deleted <strong style="color:var(--accent-red);">${info.deleted}</strong> trace(s) older than ${info.retention_days} days.</div>
+            <div style="font-size:11px; color:var(--text-light); margin-top:4px;">Cascade purged: ${info.cascaded.annotations} annotations, ${info.cascaded.eval_results} evaluation results.</div>
+          `;
+          await fetchData();
+        }
+      } catch (err) {
+        resultDiv.innerHTML = `<span style="color:var(--accent-red);">Error: ${esc(err.message)}</span>`;
+      }
+    });
+
+  } catch (err) {
+    container.innerHTML = `<div style="color:var(--accent-red); font-size:13px;">Error loading retention settings: ${esc(err.message)}</div>`;
   }
 }
 

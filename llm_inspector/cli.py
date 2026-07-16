@@ -355,6 +355,49 @@ def cmd_clear(args: argparse.Namespace) -> None:
     )
 
 
+
+# ---------------------------------------------------------------------------
+# Command: purge  (destructively purges old traces based on retention)
+# ---------------------------------------------------------------------------
+
+
+def cmd_purge(args: argparse.Namespace) -> None:
+    from llm_inspector.retention import purge_old_traces, get_retention_days
+    
+    days = args.days if args.days is not None else get_retention_days()
+    
+    if days == 0:
+        print("[llm-inspector] Retention is set to keep forever (0 days). No traces to purge.")
+        return
+        
+    res = purge_old_traces(dry_run=True, days_override=days)
+    count = res["deleted"]
+    
+    print(f"[llm-inspector] Retention policy: {days} days.")
+    print(f"[llm-inspector] This will delete {count} trace(s) (and related evaluation/annotation records) older than {days} days.")
+    
+    if args.dry_run:
+        print("[llm-inspector] Dry run. No changes made.")
+        return
+        
+    if count == 0:
+        print("[llm-inspector] No traces to purge.")
+        return
+        
+    if not args.yes:
+        try:
+            ans = input("Proceed? [y/N]: ").strip().lower()
+        except (EOFError, KeyboardInterrupt):
+            print("\nCancelled, no rows deleted.")
+            sys.exit(0)
+        if ans not in ("y", "yes"):
+            print("Aborted.")
+            sys.exit(0)
+            
+    res = purge_old_traces(dry_run=False, days_override=days)
+    print(f"[llm-inspector] Purge complete. Deleted {res['deleted']} trace(s).")
+
+
 # ---------------------------------------------------------------------------
 # Command: ui  (starts the FastAPI dashboard)
 # ---------------------------------------------------------------------------
@@ -445,6 +488,24 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Skip confirmation prompt (for scripting/CI).",
     )
 
+    # ---- purge -------------------------------------------------------------
+    p_purge = sub.add_parser(
+        "purge",
+        help="Purge old traces based on retention window.",
+    )
+    p_purge.add_argument(
+        "--days", type=int, default=None, metavar="N",
+        help="Override retention period in days for this run.",
+    )
+    p_purge.add_argument(
+        "--dry-run", action="store_true",
+        help="Show what would be deleted without actually deleting.",
+    )
+    p_purge.add_argument(
+        "--yes", "-y", action="store_true",
+        help="Skip confirmation prompt.",
+    )
+
     # ---- ui ----------------------------------------------------------------
     p_ui = sub.add_parser(
         "ui",
@@ -476,6 +537,8 @@ def main() -> None:
         cmd_show(args)
     elif args.command == "clear":
         cmd_clear(args)
+    elif args.command == "purge":
+        cmd_purge(args)
     elif args.command == "ui":
         cmd_ui(args)
     else:

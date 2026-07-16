@@ -134,12 +134,19 @@ CREATE TABLE IF NOT EXISTS budgets (
 
 CREATE TABLE IF NOT EXISTS alert_log (
     id              TEXT PRIMARY KEY,  -- uuid4
-    budget_id       TEXT NOT NULL REFERENCES budgets(id),
+    budget_id       TEXT REFERENCES budgets(id),
     triggered_at    TEXT NOT NULL,
     current_spend   REAL NOT NULL,
     threshold       REAL NOT NULL,
     acknowledged    INTEGER DEFAULT 0,  -- 0 or 1
+    alert_type      TEXT DEFAULT 'budget',
     message         TEXT
+);
+
+CREATE TABLE IF NOT EXISTS settings (
+    key     TEXT PRIMARY KEY,
+    value   TEXT NOT NULL,
+    updated_at TEXT NOT NULL
 );
 """
 
@@ -151,7 +158,7 @@ INSERT OR IGNORE INTO traces (
     status, error_message, user_id,
     parent_trace_id, failure_type, pinned, tags,
     root_trace_id, span_type, tool_calls, ttft_ms,
-    prompt_id, prompt_version
+    prompt_id, prompt_version, redacted
 ) VALUES (
     :id, :timestamp, :provider, :model,
     :request_json, :response_json,
@@ -159,7 +166,7 @@ INSERT OR IGNORE INTO traces (
     :status, :error_message, :user_id,
     :parent_trace_id, :failure_type, :pinned, :tags,
     :root_trace_id, :span_type, :tool_calls, :ttft_ms,
-    :prompt_id, :prompt_version
+    :prompt_id, :prompt_version, :redacted
 );
 """
 
@@ -191,7 +198,9 @@ def get_connection() -> sqlite3.Connection:
         "ALTER TABLE traces ADD COLUMN ttft_ms INTEGER;",
         "ALTER TABLE traces ADD COLUMN prompt_id TEXT;",
         "ALTER TABLE traces ADD COLUMN prompt_version INTEGER;",
-        "ALTER TABLE eval_runs ADD COLUMN baseline_run_id TEXT;"
+        "ALTER TABLE eval_runs ADD COLUMN baseline_run_id TEXT;",
+        "ALTER TABLE alert_log ADD COLUMN alert_type TEXT DEFAULT 'budget';",
+        "ALTER TABLE traces ADD COLUMN redacted INTEGER DEFAULT 0;"
     ]:
         try:
             conn.execute(alter_sql)
@@ -199,8 +208,18 @@ def get_connection() -> sqlite3.Connection:
             pass  # Ignore if column already exists
 
     _ensure_pricing_seeded(conn)
+    _ensure_settings_seeded(conn)
     conn.commit()
     return conn
+
+def _ensure_settings_seeded(conn: sqlite3.Connection) -> None:
+    import datetime
+    now_iso = datetime.datetime.utcnow().isoformat()
+    conn.execute(
+        "INSERT OR IGNORE INTO settings (key, value, updated_at) "
+        "VALUES ('retention_days', '90', ?)",
+        (now_iso,)
+    )
 
 def _ensure_pricing_seeded(conn: sqlite3.Connection) -> None:
     count = conn.execute("SELECT COUNT(*) FROM model_pricing").fetchone()[0]
@@ -254,7 +273,7 @@ _COLUMNS = (
     "status", "error_message", "user_id",
     "parent_trace_id", "failure_type", "pinned", "tags",
     "root_trace_id", "span_type", "tool_calls", "ttft_ms",
-    "prompt_id", "prompt_version",
+    "prompt_id", "prompt_version", "redacted"
 )
 
 
@@ -263,6 +282,8 @@ def _coerce(event: dict) -> dict:
     d = {col: event.get(col) for col in _COLUMNS}
     if d.get("pinned") is None:
         d["pinned"] = 0
+    if d.get("redacted") is None:
+        d["redacted"] = 0
     return d
 
 

@@ -99,6 +99,20 @@ def _flush(conn, batch: list[dict]) -> None:
     except Exception:
         pass
 
+    # Anomaly check after successful write — fail-open
+    try:
+        from llm_inspector.anomalies import run_anomaly_checks
+        run_anomaly_checks()
+    except Exception:
+        pass
+
+    # Retention check after successful write — fail-open
+    try:
+        from llm_inspector.retention import run_retention_check
+        run_retention_check()
+    except Exception:
+        pass
+
 # ---------------------------------------------------------------------------
 # Public API
 # ---------------------------------------------------------------------------
@@ -133,6 +147,12 @@ def enqueue_event(event: dict) -> None:
     - If the queue is full, the event is silently dropped with a stderr warning.
     - Never raises.
     """
+    try:
+        from llm_inspector.redaction import redact_event
+        event = redact_event(event)
+    except Exception:
+        pass
+
     try:
         _event_queue.put(event, block=True, timeout=_PUT_TIMEOUT)
     except queue.Full:

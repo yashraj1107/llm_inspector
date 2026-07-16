@@ -116,6 +116,23 @@ llm-inspector ui        # opens http://localhost:8765
 | **Cohere** | ✅ Fully tested |
 | **AWS Bedrock (Converse API)** | ✅ Fully tested |
 
+## Sampling
+
+For high-volume production use cases, you can configure capture sampling to only capture a percentage of successful traces while retaining visibility into errors.
+
+```python
+import llm_inspector
+
+llm_inspector.configure(
+    sample_rate=0.1,          # Capture 10% of successful calls
+    error_sample_rate=1.0     # Capture 100% of failed calls (errors)
+)
+llm_inspector.auto()
+```
+
+- **`sample_rate`**: A float from `0.0` to `1.0` (default `1.0`) determining the probabilistic capture rate for successful (`"ok"`) calls.
+- **`error_sample_rate`**: A float from `0.0` to `1.0` (default `1.0`) determining the probabilistic capture rate for failed (`"error"`) calls.
+
 ## Data
 
 Traces are stored in `llm_inspector_data/traces.db` (SQLite) relative to the working directory where the server or your script is started. This directory is created automatically on first use.

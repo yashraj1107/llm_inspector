@@ -135,6 +135,11 @@ def patch_gemini() -> None:
             except Exception:
                 tool_calls_data = None
 
+            status = "ok"
+            from llm_inspector.config import should_capture
+            if not should_capture(status=status):
+                return response
+
             # -- assemble event ------------------------------------------
             event: dict = {
                 "id":                str(uuid.uuid4()),

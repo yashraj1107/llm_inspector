@@ -142,7 +142,6 @@ def patch_openai() -> None:
                                 completion_tokens = getattr(chunk.usage, 'completion_tokens', None)
                         except Exception:
                             pass
-                    
                     try:
                         # Latency is time until stream fully consumed
                         latency_ms = int((time.time() - start_t) * 1000)
@@ -152,6 +151,11 @@ def patch_openai() -> None:
                             if _first_token_time is not None
                             else None
                         )
+
+                        status = "ok"
+                        from llm_inspector.config import should_capture
+                        if not should_capture(status=status):
+                            return
 
                         event = {
                             "id":                str(uuid.uuid4()),
@@ -275,6 +279,11 @@ def patch_openai() -> None:
             except Exception:
                 tool_calls_data = None
 
+            status = "ok"
+            from llm_inspector.config import should_capture
+            if not should_capture(status=status):
+                return response
+
             # -- assemble event ------------------------------------------
             event: dict = {
                 "id":                str(uuid.uuid4()),
@@ -370,7 +379,6 @@ def patch_openai() -> None:
                                     completion_tokens = getattr(chunk.usage, 'completion_tokens', None)
                             except Exception:
                                 pass
-                        
                         try:
                             latency_ms = int((time.time() - start_t) * 1000)
                             ttft_ms = (
@@ -378,6 +386,11 @@ def patch_openai() -> None:
                                 if _first_token_time is not None
                                 else None
                             )
+                            status = "ok"
+                            from llm_inspector.config import should_capture
+                            if not should_capture(status=status):
+                                return
+
                             event = {
                                 "id":                str(uuid.uuid4()),
                                 "timestamp":         int(time.time()),
@@ -486,6 +499,11 @@ def patch_openai() -> None:
                 completion_tokens = None
 
             latency_ms = int((time.time() - start_time) * 1000)
+
+            status = "ok"
+            from llm_inspector.config import should_capture
+            if not should_capture(status=status):
+                return response
 
             event = {
                 "id":                str(uuid.uuid4()),

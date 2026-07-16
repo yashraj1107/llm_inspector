@@ -242,8 +242,8 @@ def get_alert_log(limit: int = 50) -> list:
     try:
         rows = conn.execute(
             "SELECT a.id, a.budget_id, a.triggered_at, a.current_spend, a.threshold, a.acknowledged, a.message, "
-            "       b.scope_type, b.scope_value, b.period "
-            "FROM alert_log a JOIN budgets b ON a.budget_id = b.id "
+            "       b.scope_type, b.scope_value, b.period, a.alert_type "
+            "FROM alert_log a LEFT JOIN budgets b ON a.budget_id = b.id "
             "ORDER BY a.triggered_at DESC LIMIT ?",
             (limit,)
         ).fetchall()
@@ -256,9 +256,10 @@ def get_alert_log(limit: int = 50) -> list:
                 "threshold": r[4],
                 "acknowledged": bool(r[5]),
                 "message": r[6],
-                "scope_type": r[7],
+                "scope_type": r[7] or "anomaly",
                 "scope_value": r[8],
-                "period": r[9]
+                "period": r[9] or "",
+                "alert_type": r[10] or "budget"
             }
             for r in rows
         ]

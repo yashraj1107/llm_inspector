@@ -32,6 +32,23 @@
         </div>
       </div>
       <div class="nav-right-cluster">
+        <!-- Unified Alerts Center -->
+        <div id="alerts-center-wrapper" style="position:relative; margin-right:8px; display:flex; align-items:center;">
+          <button id="btn-alerts-bell" style="background:none; border:none; cursor:pointer; color:var(--text-light); position:relative; padding:6px; display:flex; align-items:center; transition:color 0.2s;" title="Alerts Center">
+            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path><path d="M13.73 21a2 2 0 0 1-3.46 0"></path></svg>
+            <span id="alerts-badge-count" style="display:none; position:absolute; top:-2px; right:-2px; background:var(--accent-red); color:#fff; font-size:9px; font-weight:700; border-radius:50%; width:14px; height:14px; align-items:center; justify-content:center; line-height: 1;">0</span>
+          </button>
+          <div id="alerts-bell-dropdown" style="display:none; position:absolute; top:36px; right:0; width:340px; max-height:400px; background:var(--bg-secondary); border:1px solid var(--border-color); border-radius:8px; box-shadow:0 10px 15px -3px rgba(0,0,0,0.1), 0 4px 6px -2px rgba(0,0,0,0.05); z-index:100; flex-direction:column; overflow:hidden;">
+            <div style="padding:12px 16px; border-bottom:1px solid var(--border-color); display:flex; justify-content:space-between; align-items:center;">
+              <span style="font-size:11px; font-weight:700; color:var(--text-medium); text-transform:uppercase; letter-spacing:0.05em;">Notifications</span>
+              <button id="btn-alerts-clear-all" style="background:none; border:none; color:var(--text-light); font-size:11px; cursor:pointer; display:none;">Clear all</button>
+            </div>
+            <div id="alerts-bell-list" style="overflow-y:auto; flex:1; max-height:300px; padding:8px 0;">
+              <!-- Alerts injected here -->
+            </div>
+          </div>
+        </div>
+
         <div class="nav-live">
           <span class="nav-live-dot"></span>
           <span class="nav-live-text">Live</span>
@@ -195,6 +212,7 @@
                 <button class="settings-tab active" data-tab="Pricing" style="background:none; border:none; color:var(--text-main); font-weight:600; font-size:14px; cursor:pointer;">Pricing</button>
                 <button class="settings-tab" data-tab="Budgets" style="background:none; border:none; color:var(--text-light); font-weight:500; font-size:14px; cursor:pointer;">Budgets</button>
                 <button class="settings-tab" data-tab="Cost" style="background:none; border:none; color:var(--text-light); font-weight:500; font-size:14px; cursor:pointer;">Cost</button>
+                <button class="settings-tab" data-tab="Retention" style="background:none; border:none; color:var(--text-light); font-weight:500; font-size:14px; cursor:pointer;">Retention</button>
               </div>
           </div>
           <div id="settings-content">

@@ -98,6 +98,11 @@ def patch_cohere() -> None:
 
             latency_ms = int((time.time() - start_time) * 1000)
 
+            status = "ok"
+            from llm_inspector.config import should_capture
+            if not should_capture(status=status):
+                return response
+
             event = {
                 "id":                str(uuid.uuid4()),
                 "timestamp":         int(time.time()),
@@ -198,6 +203,11 @@ def patch_cohere() -> None:
                 tool_calls_data = None
 
             latency_ms = int((time.time() - start_time) * 1000)
+
+            status = "ok"
+            from llm_inspector.config import should_capture
+            if not should_capture(status=status):
+                return response
 
             event = {
                 "id":                str(uuid.uuid4()),

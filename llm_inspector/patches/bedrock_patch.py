@@ -70,6 +70,11 @@ def wrap_bedrock(client):
                 prompt_tokens = None
                 completion_tokens = None
             
+            status = "ok"
+            from llm_inspector.config import should_capture
+            if not should_capture(status=status):
+                return response
+
             event = {
                 "id":                 str(uuid.uuid4()),
                 "timestamp":          int(start_time),
