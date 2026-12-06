@@ -11,7 +11,7 @@ def _make_clean_wheel(path: Path) -> None:
     with zipfile.ZipFile(path, "w") as zf:
         for req in check_dist.REQUIRED_WHEEL_STATIC:
             zf.writestr(req, "ok")
-        zf.writestr("llm_inspector-0.4.1.dist-info/licenses/LICENSE", "MIT")
+        zf.writestr("llm_inspector-0.5.0.dist-info/licenses/LICENSE", "MIT")
 
 
 def _make_clean_sdist(path: Path) -> None:
@@ -20,16 +20,16 @@ def _make_clean_sdist(path: Path) -> None:
     with tarfile.open(path, "w:gz") as tf:
         for rel in ("LICENSE", "README.md", *check_dist.REQUIRED_WHEEL_STATIC):
             data = b"ok"
-            info = tarfile.TarInfo(name=f"llm_inspector-0.4.1/{rel}")
+            info = tarfile.TarInfo(name=f"llm_inspector-0.5.0/{rel}")
             info.size = len(data)
             tf.addfile(info, io.BytesIO(data))
 
 
 def test_check_dist_passes_clean_artifacts(tmp_path: Path):
-    _make_clean_wheel(tmp_path / "llm_inspector-0.4.1-py3-none-any.whl")
-    _make_clean_sdist(tmp_path / "llm_inspector-0.4.1.tar.gz")
-    assert check_dist.check_wheel(tmp_path / "llm_inspector-0.4.1-py3-none-any.whl") == []
-    assert check_dist.check_sdist(tmp_path / "llm_inspector-0.4.1.tar.gz") == []
+    _make_clean_wheel(tmp_path / "llm_inspector-0.5.0-py3-none-any.whl")
+    _make_clean_sdist(tmp_path / "llm_inspector-0.5.0.tar.gz")
+    assert check_dist.check_wheel(tmp_path / "llm_inspector-0.5.0-py3-none-any.whl") == []
+    assert check_dist.check_sdist(tmp_path / "llm_inspector-0.5.0.tar.gz") == []
 
 
 def test_check_dist_flags_db_env_and_missing_static(tmp_path: Path):

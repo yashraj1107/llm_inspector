@@ -6,7 +6,7 @@
 
 ## 1. Prepare Release
 
-1. Update `__version__` in `llm_inspector/__init__.py` (e.g. `0.4.1`).
+1. Update `__version__` in `llm_inspector/__init__.py` (e.g. `0.5.0`).
 2. Update `CHANGELOG.md` with the release date and user-facing changes under `## [X.Y.Z] - YYYY-MM-DD`.
 3. Run the full verification suite:
    ```bash
