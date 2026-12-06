@@ -5,9 +5,15 @@
 ## Installation
 
 ```bash
-git clone https://github.com/your-username/llm_inspector.git
+pip install llm-inspector
+```
+
+Or install from source:
+
+```bash
+git clone https://github.com/yashraj1107/llm_inspector.git
 cd llm_inspector
-pip install -e .
+pip install -e ".[dev,all]"
 ```
 
 Copy `.env.example` to `.env` and add your API keys:
