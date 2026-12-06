@@ -1,3 +1,4 @@
+import functools
 import json
 import re
 
@@ -95,29 +96,47 @@ def _redact_json_fields(raw_json: str) -> tuple[str, bool]:
     return raw_json, False
 
 
+@functools.lru_cache(maxsize=64)
+def _compile_combined_pattern(patterns_tuple: tuple[str, ...]) -> re.Pattern:
+    """Compile multiple builtin regexes into a single-pass alternation."""
+    return re.compile("|".join(f"(?:{p})" for p in patterns_tuple))
+
+
+@functools.lru_cache(maxsize=128)
+def _compile_single_pattern(pattern: str) -> re.Pattern:
+    return re.compile(pattern)
+
+
+def _get_active_builtin_patterns(text: str | None = None) -> tuple[str, ...]:
+    """Build active builtin regex tuple, using cheap C substring pre-checks when possible."""
+    from llm_inspector.config import get
+
+    patterns: list[str] = []
+    if get("redact_emails") and (text is None or "@" in text):
+        patterns.append(BUILTIN_PATTERNS["email"])
+    if get("redact_phones"):
+        patterns.append(BUILTIN_PATTERNS["phone"])
+    if get("redact_credit_cards"):
+        patterns.append(BUILTIN_PATTERNS["credit_card"])
+    if get("redact_ssns") and (text is None or "-" in text):
+        patterns.append(BUILTIN_PATTERNS["ssn"])
+    if get("redact_api_keys"):
+        patterns.append(BUILTIN_PATTERNS["api_key"])
+    if get("redact_ip_addresses") and (text is None or "." in text):
+        patterns.append(BUILTIN_PATTERNS["ip_address"])
+    return tuple(patterns)
+
+
 def _get_active_patterns() -> list:
     """
     Build the list of active regex patterns from current config.
     """
     from llm_inspector.config import get
-    patterns = []
 
-    builtin_flags = {
-        "redact_emails":       BUILTIN_PATTERNS["email"],
-        "redact_phones":       BUILTIN_PATTERNS["phone"],
-        "redact_credit_cards": BUILTIN_PATTERNS["credit_card"],
-        "redact_ssns":         BUILTIN_PATTERNS["ssn"],
-        "redact_api_keys":     BUILTIN_PATTERNS["api_key"],
-        "redact_ip_addresses": BUILTIN_PATTERNS["ip_address"],
-    }
-    for flag, pattern in builtin_flags.items():
-        if get(flag):
-            patterns.append(pattern)
-
+    patterns = list(_get_active_builtin_patterns())
     custom = get("custom_redact_patterns") or []
     if isinstance(custom, list):
         patterns.extend(custom)
-
     return patterns
 
 
@@ -129,16 +148,40 @@ def redact_text(text: str) -> tuple[str, bool]:
     if not isinstance(text, str) or not text:
         return text, False
 
-    patterns = _get_active_patterns()
-    if not patterns:
+    from llm_inspector.config import get
+
+    builtin_tuple = _get_active_builtin_patterns(text)
+    custom = get("custom_redact_patterns") or []
+    custom_list = custom if isinstance(custom, list) else []
+
+    if not builtin_tuple and not custom_list:
         return text, False
 
     was_redacted = False
     current_text = text
 
-    for pattern in patterns:
+    if builtin_tuple:
         try:
-            compiled = re.compile(pattern)
+            compiled = _compile_combined_pattern(builtin_tuple)
+            new_text, count = compiled.subn(REDACTION_PLACEHOLDER, current_text)
+            if count > 0:
+                was_redacted = True
+                current_text = new_text
+        except Exception:
+            for pattern in builtin_tuple:
+                try:
+                    new_text, count = _compile_single_pattern(pattern).subn(
+                        REDACTION_PLACEHOLDER, current_text
+                    )
+                    if count > 0:
+                        was_redacted = True
+                        current_text = new_text
+                except Exception:
+                    pass
+
+    for pattern in custom_list:
+        try:
+            compiled = _compile_single_pattern(pattern)
             new_text, count = compiled.subn(REDACTION_PLACEHOLDER, current_text)
             if count > 0:
                 was_redacted = True

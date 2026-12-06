@@ -104,6 +104,7 @@ def record_ok_event(
         try:
             from llm_inspector.redaction import redact_event
             event = redact_event(event)
+            event["_redaction_done"] = True
         except Exception:  # noqa: BLE001
             pass
 
@@ -145,18 +146,6 @@ def record_error_event(
         raw_error_message = str(exc)
         failure_type = type(exc).__name__
 
-        redacted_flag = 0
-        error_message = raw_error_message
-        try:
-            from llm_inspector.redaction import redact_text
-
-            redacted_msg, was_redacted = redact_text(raw_error_message)
-            if was_redacted:
-                error_message = redacted_msg
-                redacted_flag = 1
-        except Exception:  # noqa: BLE001
-            error_message = raw_error_message
-
         event: dict[str, Any] = {
             "id":                str(uuid.uuid4()),
             "timestamp":         timestamp if timestamp is not None else int(time.time()),
@@ -168,12 +157,12 @@ def record_error_event(
             "prompt_tokens":     None,
             "completion_tokens": None,
             "status":            "error",
-            "error_message":     error_message,
+            "error_message":     raw_error_message,
             "failure_type":      failure_type,
             "parent_trace_id":   parent_trace_id,
             "root_trace_id":     root_trace_id,
             "span_type":         span_type,
-            "redacted":          redacted_flag,
+            "redacted":          0,
         }
         if ttft_ms is not None:
             event["ttft_ms"] = ttft_ms
@@ -182,6 +171,7 @@ def record_error_event(
         try:
             from llm_inspector.redaction import redact_event
             event = redact_event(event)
+            event["_redaction_done"] = True
         except Exception:  # noqa: BLE001
             pass
 

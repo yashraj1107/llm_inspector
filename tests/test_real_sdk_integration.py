@@ -520,6 +520,7 @@ async def test_anthropic_real_sdk_sync_async_tools_spans_errors(auto_inspector):
 
 
 async def test_cohere_real_sdk_sync_async_tools_spans_errors(auto_inspector):
+    import inspect
     cohere = pytest.importorskip("cohere")
     import httpx
 
@@ -557,11 +558,13 @@ async def test_cohere_real_sdk_sync_async_tools_spans_errors(auto_inspector):
             return httpx.Response(429, json={"message": "too many requests"})
         raise httpx.ReadTimeout("cohere timeout", request=request)
 
-    client = cohere.ClientV2(
-        api_key="fake-cohere",
-        max_retries=0,
-        httpx_client=httpx.Client(transport=httpx.MockTransport(sync_handler)),
-    )
+    sync_kwargs = {
+        "api_key": "fake-cohere",
+        "httpx_client": httpx.Client(transport=httpx.MockTransport(sync_handler)),
+    }
+    if "max_retries" in inspect.signature(cohere.ClientV2.__init__).parameters:
+        sync_kwargs["max_retries"] = 0
+    client = cohere.ClientV2(**sync_kwargs)
 
     with llm_inspector.span("coh_root") as s:
         coh_span_id = s.span_id
@@ -571,10 +574,19 @@ async def test_cohere_real_sdk_sync_async_tools_spans_errors(auto_inspector):
         )
     assert resp.message.content[0].text == "Calling tool"
 
+    chat_kwargs = (
+        {"request_options": {"max_retries": 0}}
+        if "request_options" in inspect.signature(client.chat).parameters
+        else {}
+    )
     for err_step in ("401", "429", "timeout"):
         mode["step"] = err_step
         with pytest.raises(Exception):
-            client.chat(model="command-r-plus", messages=[{"role": "user", "content": "x"}])
+            client.chat(
+                model="command-r-plus",
+                messages=[{"role": "user", "content": "x"}],
+                **chat_kwargs,
+            )
 
     async def async_handler(request):
         return httpx.Response(
@@ -590,11 +602,13 @@ async def test_cohere_real_sdk_sync_async_tools_spans_errors(auto_inspector):
             },
         )
 
-    aclient = cohere.AsyncClientV2(
-        api_key="fake-cohere",
-        max_retries=0,
-        httpx_client=httpx.AsyncClient(transport=httpx.MockTransport(async_handler)),
-    )
+    async_kwargs = {
+        "api_key": "fake-cohere",
+        "httpx_client": httpx.AsyncClient(transport=httpx.MockTransport(async_handler)),
+    }
+    if "max_retries" in inspect.signature(cohere.AsyncClientV2.__init__).parameters:
+        async_kwargs["max_retries"] = 0
+    aclient = cohere.AsyncClientV2(**async_kwargs)
     aresp = await aclient.chat(
         model="command-r-plus",
         messages=[{"role": "user", "content": "hi"}],
@@ -631,7 +645,7 @@ async def test_cohere_real_sdk_sync_async_tools_spans_errors(auto_inspector):
 # ===========================================================================
 
 
-def test_gemini_real_sdk_sync_tools_spans_and_errors(auto_inspector):
+def test_gemini_real_sdk_sync_tools_spans_and_errors(auto_inspector, monkeypatch):
     genai = pytest.importorskip("google.genai")
     from google.genai import types
     import httpx
@@ -682,12 +696,32 @@ def test_gemini_real_sdk_sync_tools_spans_and_errors(auto_inspector):
             )
         raise httpx.ReadTimeout("gemini timeout", request=request)
 
-    client = genai.Client(
-        api_key="AIzaSyFakeClientKey",
-        http_options=types.HttpOptions(
-            httpx_client=httpx.Client(transport=httpx.MockTransport(handler))
-        ),
-    )
+    http_fields = getattr(types.HttpOptions, "model_fields", {})
+    if "httpx_client" in http_fields:
+        client = genai.Client(
+            api_key="AIzaSyFakeClientKey",
+            http_options=types.HttpOptions(
+                httpx_client=httpx.Client(transport=httpx.MockTransport(handler))
+            ),
+        )
+    else:
+        import requests
+
+        def fake_requests_request(self, method, url, **kwargs):
+            req = httpx.Request(method=method, url=url, headers=kwargs.get("headers"))
+            try:
+                hx_resp = handler(req)
+            except httpx.ReadTimeout as exc:
+                raise requests.exceptions.ReadTimeout(str(exc)) from exc
+            resp = requests.Response()
+            resp.status_code = hx_resp.status_code
+            resp._content = hx_resp.content
+            resp.headers.update(hx_resp.headers)
+            resp.url = url
+            return resp
+
+        monkeypatch.setattr(requests.Session, "request", fake_requests_request)
+        client = genai.Client(api_key="AIzaSyFakeClientKey")
 
     with llm_inspector.span("gem_root") as s:
         gem_span_id = s.span_id

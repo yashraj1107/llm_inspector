@@ -210,3 +210,119 @@ def test_provider_error_row_in_db_has_redacted_key(tmp_path: Path, monkeypatch):
     assert REDACTION_PLACEHOLDER in error_message
     assert REDACTION_PLACEHOLDER in request_json
     assert redacted == 1
+
+
+def test_sdk_capture_redacts_exactly_once_and_skips_in_enqueue(monkeypatch):
+    """record_ok_event / record_error_event redact once before enqueue; enqueue_event skips re-redaction."""
+    import llm_inspector.redaction as red_mod
+    from llm_inspector.patches.common import record_error_event, record_ok_event
+
+    configure(redact_api_keys=True, redact_emails=True)
+
+    call_count = 0
+    real_redact_event = red_mod.redact_event
+
+    def counting_redact_event(evt):
+        nonlocal call_count
+        call_count += 1
+        return real_redact_event(evt)
+
+    monkeypatch.setattr(red_mod, "redact_event", counting_redact_event)
+
+    queued = []
+
+    class SpyQueue:
+        def put_nowait(self, item):
+            queued.append(item)
+
+    monkeypatch.setattr(queue_worker, "_event_queue", SpyQueue())
+
+    # 1. Clean SDK call (no secrets, redacted==0) -> still redacted once, NOT twice
+    record_ok_event(
+        provider="openai",
+        model="gpt-4o-mini",
+        request_json=json.dumps({"messages": [{"role": "user", "content": "Hello world"}]}),
+        response_json=json.dumps({"content": "Hi"}),
+        start_time=0.0,
+    )
+    assert call_count == 1
+    assert len(queued) == 1
+    assert "_redaction_done" not in queued[0]
+    assert queued[0]["redacted"] == 0
+
+    # 2. Dirty SDK error call -> still redacted once, NOT twice or thrice
+    secret = "sk-proj-OnceOnlySecret1234567890"
+    record_error_event(
+        provider="openai",
+        model="gpt-4o-mini",
+        request_json=json.dumps({"extra_headers": {"Authorization": f"Bearer {secret}"}}),
+        exc=RuntimeError(f"Bad key {secret}"),
+        start_time=0.0,
+    )
+    assert call_count == 2
+    assert len(queued) == 2
+    assert "_redaction_done" not in queued[1]
+    assert queued[1]["redacted"] == 1
+    assert secret not in queued[1]["request_json"]
+    assert secret not in queued[1]["error_message"]
+
+    # 3. Pre-redacted event passed directly to enqueue_event -> skipped cleanly
+    raw_secret = "sk-ant-api03-AlreadyMarked1234567890"
+    queue_worker.enqueue_event(
+        {
+            "id": "pre-redacted",
+            "timestamp": 1700000000,
+            "provider": "manual",
+            "model": "custom",
+            "request_json": json.dumps({"note": raw_secret}),
+            "redacted": 1,
+        }
+    )
+    assert call_count == 2  # skipped!
+    assert len(queued) == 3
+    assert queued[2]["redacted"] == 1
+
+
+def test_manual_enqueue_without_redacted_flag_still_redacts(monkeypatch):
+    """Manual/injected events passed directly to enqueue_event must still be redacted in caller thread."""
+    import llm_inspector.redaction as red_mod
+
+    configure(redact_api_keys=True, redact_emails=True)
+
+    call_count = 0
+    real_redact_event = red_mod.redact_event
+
+    def counting_redact_event(evt):
+        nonlocal call_count
+        call_count += 1
+        return real_redact_event(evt)
+
+    monkeypatch.setattr(red_mod, "redact_event", counting_redact_event)
+
+    queued = []
+
+    class SpyQueue:
+        def put_nowait(self, item):
+            queued.append(item)
+
+    monkeypatch.setattr(queue_worker, "_event_queue", SpyQueue())
+
+    secret = "sk-proj-ManualEventSecret1234567890"
+    queue_worker.enqueue_event(
+        {
+            "id": "manual-1",
+            "timestamp": 1700000000,
+            "provider": "span",
+            "model": "agent_step",
+            "request_json": json.dumps({"prompt": f"Email me@example.com with {secret}"}),
+            "response_json": None,
+            "error_message": f"Failed for {secret}",
+            "redacted": 0,
+        }
+    )
+    assert call_count == 1
+    assert len(queued) == 1
+    assert queued[0]["redacted"] == 1
+    assert secret not in queued[0]["request_json"]
+    assert "me@example.com" not in queued[0]["request_json"]
+    assert secret not in queued[0]["error_message"]

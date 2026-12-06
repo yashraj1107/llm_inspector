@@ -354,11 +354,14 @@ def enqueue_event(event: dict) -> None:
     """
     global _queued_count, _dropped_count, _last_drop_warn  # noqa: PLW0603
 
-    try:
-        from llm_inspector.redaction import redact_event
-        event = redact_event(event)
-    except Exception:
-        pass
+    already_redacted = bool(event.pop("_redaction_done", False)) or bool(event.get("redacted"))
+    if not already_redacted:
+        try:
+            from llm_inspector.redaction import redact_event
+            event = redact_event(event)
+            event.pop("_redaction_done", None)
+        except Exception:
+            pass
 
     try:
         _event_queue.put_nowait(event)
