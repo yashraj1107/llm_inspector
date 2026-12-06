@@ -2,6 +2,7 @@ include README.md LICENSE CHANGELOG.md SECURITY.md
 include llm_inspector/py.typed
 recursive-include llm_inspector/static *
 recursive-include docs *.md
+include scripts/*.py
 recursive-include tests *.py *.js *.html
 prune llm_inspector_data
 prune dist

@@ -3,9 +3,11 @@ cli.py — CLI for llm_inspector's traces.db.
 
 Commands
 --------
-  llm-inspector list  [--limit N] [--provider NAME] [--status STATUS]
-  llm-inspector show  <id_or_prefix> | --last
-  llm-inspector clear [--status STATUS] [--before DAYS] [--yes]
+  llm-inspector list  [--db PATH] [--limit N] [--provider NAME] [--status STATUS]
+  llm-inspector show  [--db PATH] [<id_or_prefix> | --last]
+  llm-inspector clear [--db PATH] [--status STATUS] [--before DAYS] [--yes]
+  llm-inspector purge [--db PATH] [--days N] [--dry-run] [--yes]
+  llm-inspector ui    [--db PATH] [--host HOST] [--port PORT] [--token TOKEN | --generate-token] [--no-browser]
 
 Never imports queue_worker or any patches — standalone SQLite reader/writer.
 """
@@ -556,7 +558,7 @@ def _build_parser() -> argparse.ArgumentParser:
 
     parser = argparse.ArgumentParser(
         prog="llm-inspector",
-        description="CLI for llm_inspector traces (list, inspect, clear, ui).",
+        description="CLI for llm_inspector traces (list, show, clear, purge, ui).",
     )
     parser.add_argument(
         "--db", dest="top_db", type=str, default=None, metavar="PATH",

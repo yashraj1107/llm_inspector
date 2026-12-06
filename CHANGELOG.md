@@ -4,6 +4,12 @@ All notable changes to `llm_inspector` will be documented in this file.
 
 ## [0.4.1] - 2026-12-06
 
+### Upgrading from 0.4.0
+- **Scripts/curl hitting dashboard APIs**: All `POST`, `PUT`, `PATCH`, and `DELETE` requests now require `-H "Content-Type: application/json"` (returns `415` otherwise, even with empty bodies), and cross-origin `Origin` headers return `403`. Requests with a non-loopback `Host` header are rejected (`403`) unless listed in `LLM_INSPECTOR_ALLOWED_HOSTS` or `LLM_INSPECTOR_HOST`.
+- **Non-loopback UI binding requires auth**: `llm-inspector ui` defaults `--host` to `127.0.0.1` and now exits with code `1` if you pass a non-loopback `--host` (such as `0.0.0.0`) without `--token`, `--generate-token`, or `LLM_INSPECTOR_TOKEN`.
+- **Queue saturation drops instead of blocking**: `enqueue_event()` now uses non-blocking `put_nowait` and drops events when the `10,000`-event buffer fills instead of blocking up to `0.1s` (check counts with `llm_inspector.stats()`).
+- **Dynamic DB path resolution**: Database paths resolve dynamically at call time (`configure(db_path=...) > --db > LLM_INSPECTOR_DB_PATH > llm_inspector_data/traces.db`) instead of caching an import-time constant.
+
 ### Breaking & Behavior Changes (Dashboard / Curl / CI)
 - **Host Header & CORS Hardening**: Wildcard/permissive CORS is removed (same-origin only). HTTP requests with a `Host` header outside `{localhost, 127.0.0.1, ::1}` (plus non-wildcard `LLM_INSPECTOR_HOST` and `LLM_INSPECTOR_ALLOWED_HOSTS`; `*` is ignored) are rejected with `403`.
 - **CSRF & Content-Type Enforcement**: All `POST`, `PUT`, `PATCH`, and `DELETE` endpoints require `Content-Type: application/json` (`415` otherwise, including bodyless requests via `curl`) and reject cross-origin `Origin` headers with `403`.
@@ -21,14 +27,14 @@ All notable changes to `llm_inspector` will be documented in this file.
 - **Python 3.14 `utcnow()` Deprecation Removal**: Migrated all internal `datetime.utcnow()` and `datetime.utcfromtimestamp()` calls to `llm_inspector._time.utcnow_naive()` / `utcfromtimestamp_naive()`, maintaining identical naive ISO strings in SQLite.
 
 ### Security
-- **Hardened Pre-Queue Redaction**: Expanded `BUILTIN_PATTERNS["api_key"]` (`sk-`, `sk-proj-`, `sk-ant-`, `sk-or-`, `AIza`, `gsk_`, `xai-`, `ghp_`, `gho_`, `github_pat_`, AWS `AKIA`/`ASIA`, Slack `xox*`, `Bearer`, `Authorization:`, JWTs), scrubbed `api_key` and sensitive header dicts inside `request_json`, and ensured `redact_event()` runs in the caller thread before queueing.
+- **Hardened Single-Pass Pre-Queue Redaction**: Expanded `BUILTIN_PATTERNS["api_key"]` (`sk-`, `sk-proj-`, `sk-ant-`, `sk-or-`, `AIza`, `gsk_`, `xai-`, `ghp_`, `gho_`, `github_pat_`, AWS `AKIA`/`ASIA`, Slack `xox*`, `Bearer`, `Authorization:`, JWTs), scrubbed `api_key` and sensitive header dicts inside `request_json`, sped up large-payload regex matching, and ensured `redact_event()` runs once in the caller thread before queueing (skipping duplicate redaction in `enqueue_event` for already-redacted SDK events).
 - **XSS, SQLi Audit & Security Headers**: Escaped untrusted DOM interpolations, replaced inline JS `on*=` handlers with `addEventListener` bindings, and added `Content-Security-Policy` (`script-src 'self'`), `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, and `Referrer-Policy: no-referrer`.
 - **POSIX Storage Permissions**: Restricted `llm_inspector_data/` to `0700` and `traces.db` (plus `-wal`/`-shm` sidecars) to `0600` on POSIX platforms.
 
 ### Added
 - `llm_inspector.stats()` queue telemetry (`queued`, `dropped`, `written`), `llm_inspector.copy_context()`, and `llm_inspector.ContextThreadPoolExecutor`.
 - Single-sourced package version via `llm_inspector.__version__` (`pyproject.toml` dynamic version + `server.py`).
-- Provider capabilities documentation in `docs/SUPPORT_MATRIX.md`, caller-side benchmark in `benchmarks/overhead.py`, `SECURITY.md`, `CONTRIBUTING.md`, `RELEASING.md`, `.env.example`, GitHub CI/release workflows, and release validation scripts (`scripts/check_dist.py`, `scripts/smoke_test.py`).
+- Provider capabilities documentation in `docs/SUPPORT_MATRIX.md` (with verified minimums `openai>=1.26.0`, `anthropic>=0.30`, `cohere>=5.8.0`, `google-genai>=1.4.0`, `boto3>=1.34.116`), caller-side benchmark in `benchmarks/overhead.py`, `SECURITY.md`, `CONTRIBUTING.md`, `RELEASING.md`, `.env.example`, GitHub CI/release workflows, and validation scripts (`scripts/check_dist.py`, `scripts/check_docs.py`, `scripts/smoke_test.py`).
 - Comprehensive pytest suite with per-test temp DB isolation (`tests/conftest.py`), `@pytest.mark.live` gating, real-SDK HTTP/Stubber integration tests, and streaming xfail tests.
 
 ## [0.4.0] - 2026-11-17

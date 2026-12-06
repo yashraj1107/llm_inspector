@@ -15,8 +15,8 @@ This matrix reflects exact behavior verified by automated tests in [tests/test_r
 ## Verified SDK Versions & Minimums
 
 Tested with:
-- `openai==3.65.0` (minimum: `openai>=1.0`)
+- `openai==3.65.0` (minimum: `openai>=1.26.0`, required for `anyio>=4` compatibility and `stream_options`)
 - `anthropic==2.17.0` (minimum: `anthropic>=0.30`; `tool_use` available from `0.25.0+`)
 - `cohere==7.3.2` (minimum: `cohere>=5.8.0`, when `ClientV2`/`AsyncClientV2` was introduced)
-- `google-genai==3.7.0` (minimum: `google-genai>=0.1`)
+- `google-genai==3.7.0` (minimum: `google-genai>=1.4.0`, required for `response.text` access alongside `functionCall` parts)
 - `boto3==1.44.19` / `botocore==1.44.19` (minimum: `boto3>=1.34.116`, when `bedrock-runtime` `Converse` was introduced)

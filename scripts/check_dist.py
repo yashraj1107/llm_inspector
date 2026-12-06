@@ -29,6 +29,7 @@ FORBIDDEN_WHEEL_PREFIXES = (
     "benchmarks/",
     "docs/",
     "examples/",
+    "scripts/",
     "llm_inspector_data/",
     "dist/",
     ".github/",
