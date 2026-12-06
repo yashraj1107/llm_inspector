@@ -33,10 +33,11 @@ jobs:
       - name: Run test suite
         run: pytest
 
-      - name: Build package and validate metadata
+      - name: Build package and validate metadata & artifact contents
         run: |
           python -m build --outdir "${{ runner.temp }}/dist"
           python -m twine check "${{ runner.temp }}/dist/*"
+          python scripts/check_dist.py "${{ runner.temp }}/dist"
 
   test-base-install:
     name: Base install only (.[dev], Python 3.11)
