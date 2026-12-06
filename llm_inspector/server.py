@@ -47,7 +47,7 @@ llm_inspector.auto()
 app = FastAPI(
     title="llm_inspector",
     description="Local observability dashboard for LLM traces.",
-    version="0.4.1",
+    version=llm_inspector.__version__,
     docs_url="/api/docs",
     redoc_url=None,
 )

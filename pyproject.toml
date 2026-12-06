@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "llm-inspector"
-version = "0.4.1"
+dynamic = ["version"]
 description = "Local-first capture, inspection, and replay for LLM API calls — Chrome DevTools for AI calls."
 readme = { file = "README.md", content-type = "text/markdown" }
 requires-python = ">=3.11"
@@ -87,6 +87,9 @@ where = ["."]
 include = ["llm_inspector*"]
 [tool.setuptools.package-data]
 llm_inspector = ["py.typed", "static/*", "static/**/*"]
+
+[tool.setuptools.dynamic]
+version = { attr = "llm_inspector.__version__" }
 
 [project.scripts]
 llm-inspector = "llm_inspector.cli:main"
