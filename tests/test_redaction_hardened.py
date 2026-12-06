@@ -112,6 +112,9 @@ def test_redaction_runs_before_enqueue_in_caller_thread(monkeypatch):
         def put(self, item, block=True, timeout=None):
             queued_items.append(item)
 
+        def put_nowait(self, item):
+            self.put(item, block=False)
+
         def get(self, block=True, timeout=None):
             raise queue_worker.queue.Empty
 

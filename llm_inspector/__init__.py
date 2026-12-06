@@ -17,7 +17,7 @@ Or use individual symbols:
     from llm_inspector.patches import patch_openai, patch_anthropic, patch_gemini
 """
 
-from llm_inspector.queue_worker import enqueue_event, flush_worker, start_worker
+from llm_inspector.queue_worker import enqueue_event, flush_worker, get_stats, start_worker
 from llm_inspector.patches import (
     apply_all_patches,
     patch_anthropic,
@@ -62,9 +62,15 @@ def flush(timeout: float = 3.0) -> None:
     flush_worker(timeout=timeout)
 
 
+def stats() -> dict[str, int]:
+    """Return trace pipeline counters: ``queued``, ``dropped``, and ``written``."""
+    return get_stats()
+
+
 __all__ = [
     "auto",
     "flush",
+    "stats",
     "enqueue_event",
     "start_worker",
     "apply_all_patches",

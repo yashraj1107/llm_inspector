@@ -552,6 +552,13 @@ def api_get_eval_run(eval_run_id: str):
             
         run_data = dict(run_row)
         run_data["results"] = results
+        err_messages = [
+            item["rationale"][len("LLM call failed: "):]
+            for item in results
+            if (item.get("rationale") or "").startswith("LLM call failed: ")
+        ]
+        run_data["errors"] = len(err_messages)
+        run_data["first_error"] = err_messages[0] if err_messages else None
         return run_data
     finally:
         conn.close()

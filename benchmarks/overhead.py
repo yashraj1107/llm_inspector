@@ -4,7 +4,8 @@ Caller-side overhead benchmark for llm_inspector.
 Measures per-call latency (mean, p50, p99 in microseconds) across:
 1. Unpatched mocked OpenAI call (10,000 calls, no network)
 2. Patched mocked OpenAI call with worker active (10,000 calls)
-3. Patched mocked OpenAI call when the in-memory queue is full
+3. Patched mocked OpenAI call when the in-memory queue is full (10,000 calls, non-blocking)
+4. Patched calls with all redaction rules enabled across 1 KB, 50 KB, and 200 KB prompts
 
 Run:
     python benchmarks/overhead.py
@@ -20,7 +21,6 @@ import time
 import types
 from pathlib import Path
 
-# Ensure repo root is importable when invoked as `python benchmarks/overhead.py`
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
@@ -83,12 +83,17 @@ def _install_mocked_openai():
     return Completions
 
 
-def _bench_calls(client, n_calls: int) -> list[float]:
+def _make_prompt_payload(target_bytes: int) -> str:
+    snippet = "Contact user@example.com with sk-proj-FakeKey1234567890abcdef or 192.168.1.10. "
+    reps = max(1, (target_bytes // len(snippet)) + 1)
+    return (snippet * reps)[:target_bytes]
+
+
+def _bench_calls(client, n_calls: int, prompt: str = "Hello benchmark") -> list[float]:
     kwargs = {
         "model": "gpt-4o-mini",
-        "messages": [{"role": "user", "content": "Hello benchmark"}],
+        "messages": [{"role": "user", "content": prompt}],
     }
-    # Warm up
     for _ in range(min(50, n_calls)):
         client.create(**kwargs)
 
@@ -103,12 +108,12 @@ def _bench_calls(client, n_calls: int) -> list[float]:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Benchmark llm_inspector caller-side overhead.")
-    parser.add_argument("--calls", type=int, default=10_000, help="Calls for unpatched/patched runs (default: 10000)")
+    parser.add_argument("--calls", type=int, default=10_000, help="Calls for baseline & queue-full runs (default: 10000)")
     parser.add_argument(
-        "--full-calls",
+        "--redact-calls",
         type=int,
-        default=50,
-        help="Calls for queue-full run (each call blocks up to _PUT_TIMEOUT=0.1s; default: 50)",
+        default=1_000,
+        help="Calls per payload size with redaction enabled (default: 1000)",
     )
     args = parser.parse_args()
 
@@ -147,18 +152,28 @@ def main() -> None:
             queue_worker._event_queue.put_nowait(dummy_evt)
 
         with contextlib.redirect_stderr(io.StringIO()):
-            # Avoid 50 * 0.1s extra warmup waste: measure directly
-            samples_full_us: list[float] = []
-            kwargs = {
-                "model": "gpt-4o-mini",
-                "messages": [{"role": "user", "content": "Hello queue full"}],
-            }
-            for _ in range(args.full_calls):
-                t0 = time.perf_counter_ns()
-                client.create(**kwargs)
-                t1 = time.perf_counter_ns()
-                samples_full_us.append((t1 - t0) / 1000.0)
-        full_stats = _summarize(samples_full_us)
+            full_stats = _summarize(_bench_calls(client, args.calls))
+
+        queue_worker.reset_worker()
+
+        # 4. Payload sizes (1 KB, 50 KB, 200 KB) with full redaction enabled
+        llm_inspector.configure(
+            db_path=db_file,
+            redact_emails=True,
+            redact_phones=True,
+            redact_credit_cards=True,
+            redact_ssns=True,
+            redact_api_keys=True,
+            redact_ip_addresses=True,
+        )
+        llm_inspector.auto()
+
+        payload_results: list[tuple[str, dict[str, float]]] = []
+        for label, size_bytes in [("1 KB", 1024), ("50 KB", 50 * 1024), ("200 KB", 200 * 1024)]:
+            prompt_text = _make_prompt_payload(size_bytes)
+            stats_sz = _summarize(_bench_calls(client, args.redact_calls, prompt=prompt_text))
+            llm_inspector.flush(timeout=10.0)
+            payload_results.append((label, stats_sz))
 
         queue_worker.reset_worker()
 
@@ -182,11 +197,19 @@ def main() -> None:
         f"p99=+{patched_stats['p99_us'] - unpatched_stats['p99_us']:.2f} us"
     )
     print(
-        f"QueueFull ({full_stats['n']} calls, _PUT_TIMEOUT=0.1s): "
+        f"QueueFull ({full_stats['n']} calls, put_nowait): "
         f"mean={full_stats['mean_us']:.2f} us  "
         f"p50={full_stats['p50_us']:.2f} us  "
         f"p99={full_stats['p99_us']:.2f} us"
     )
+    print("\n--- Payload Sizes with Redaction Enabled ---")
+    for label, st in payload_results:
+        print(
+            f"Redacted {label:<6} ({st['n']} calls): "
+            f"mean={st['mean_us']:.2f} us  "
+            f"p50={st['p50_us']:.2f} us  "
+            f"p99={st['p99_us']:.2f} us"
+        )
 
 
 if __name__ == "__main__":

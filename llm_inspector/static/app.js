@@ -1934,6 +1934,11 @@ async function renderEvalRunResults(runId) {
     const rate = run.total_items > 0 ? ((run.passed_items / run.total_items) * 100).toFixed(0) + '%' : '0%';
     const dateStr = new Date(run.started_at + 'Z').toLocaleString();
     const rateColor = run.passed_items === run.total_items ? 'var(--accent-green)' : 'var(--accent-red)';
+    const errorBannerHtml = run.errors > 0 ? `
+      <div style="background: rgba(239, 68, 68, 0.12); border: 1px solid var(--accent-red); border-radius: 6px; padding: 10px 12px; margin-bottom: 12px; color: var(--accent-red); font-size: 12px;">
+        <strong>${run.errors} item(s) failed with LLM errors.</strong>${run.first_error ? ` First error: ${esc(run.first_error)}` : ''}
+      </div>
+    ` : '';
 
     let comp = null;
     if (run.baseline_run_id) {
@@ -1955,6 +1960,7 @@ async function renderEvalRunResults(runId) {
       const bannerText = comp.regressed ? 'REGRESSION DETECTED' : 'PASS (NO REGRESSION)';
 
       summaryEl.innerHTML = `
+        ${errorBannerHtml}
         <div style="background: ${comp.regressed ? 'rgba(239, 68, 68, 0.1)' : 'rgba(16, 185, 129, 0.1)'}; border: 1px solid ${bannerColor}; border-radius: 6px; padding: 12px; margin-bottom: 16px; font-weight: 700; text-align: center; color: ${bannerColor}; font-size: 16px; letter-spacing: 0.05em;">
           ${bannerText}
         </div>
@@ -2051,6 +2057,7 @@ async function renderEvalRunResults(runId) {
 
     } else {
       summaryEl.innerHTML = `
+        ${errorBannerHtml}
         <div style="display: flex; justify-content: space-between; align-items: center;">
           <div>
             <h4 style="margin: 0 0 4px 0; color: var(--text-main); font-size: 15px;">${esc(run.name)}</h4>

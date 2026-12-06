@@ -4,8 +4,9 @@ for llm_inspector.
 
 Public surface:
     start_worker()              — idempotent; starts the daemon thread once
-    enqueue_event(dict)         — non-blocking put with a 0.1 s timeout; drops if full
+    enqueue_event(dict)         — non-blocking put_nowait; drops & counts if full
     flush_worker(timeout=3.0)   — drains queue and writes synchronously, bounded by timeout
+    get_stats()                 — thread-safe snapshot of queued/dropped/written counters
 """
 
 import atexit
@@ -20,13 +21,13 @@ from llm_inspector.storage import db_path, get_connection, write_batch
 # Configuration
 # ---------------------------------------------------------------------------
 
-_QUEUE_MAX_SIZE           = 10_000   # bound the in-memory queue
-_PUT_TIMEOUT              = 0.1      # seconds caller may block on enqueue_event
-_BATCH_SIZE               = 20       # max rows per SQLite transaction
-_BATCH_WINDOW             = 1.0      # max seconds to wait before flushing a partial batch
-_POLL_TIMEOUT             = 0.05     # how long worker blocks on each queue.get call
-_ANOMALY_CHECK_INTERVAL_S = 60.0     # min seconds between anomaly check runs
-_RETENTION_CHECK_INTERVAL_S = 60.0   # min seconds between retention check runs
+_QUEUE_MAX_SIZE             = 10_000   # bound the in-memory queue
+_DROP_WARN_INTERVAL_S       = 60.0     # min seconds between queue-full stderr warnings
+_BATCH_SIZE                 = 20       # max rows per SQLite transaction
+_BATCH_WINDOW               = 1.0      # max seconds to wait before flushing a partial batch
+_POLL_TIMEOUT               = 0.05     # how long worker blocks on each queue.get call
+_ANOMALY_CHECK_INTERVAL_S   = 60.0     # min seconds between anomaly check runs
+_RETENTION_CHECK_INTERVAL_S = 60.0     # min seconds between retention check runs
 
 # ---------------------------------------------------------------------------
 # Module-level singletons
@@ -37,6 +38,12 @@ _worker_thread: threading.Thread | None = None
 _worker_lock = threading.Lock()   # protects start_worker idempotency check
 _stop_event = threading.Event()
 _atexit_registered: bool = False
+
+_stats_lock = threading.Lock()
+_queued_count: int = 0
+_dropped_count: int = 0
+_written_count: int = 0
+_last_drop_warn: float | None = None
 
 _flush_cond = threading.Condition()
 _flush_req_seq: int = 0
@@ -156,7 +163,7 @@ def _worker_loop() -> None:
 
 def _flush(conn, batch: list[dict]) -> None:
     """Write *batch* to SQLite; swallow and log any exception."""
-    global _last_anomaly_check, _last_retention_check  # noqa: PLW0603
+    global _last_anomaly_check, _last_retention_check, _written_count  # noqa: PLW0603
     if not batch:
         return
     try:
@@ -167,6 +174,9 @@ def _flush(conn, batch: list[dict]) -> None:
             file=sys.stderr,
         )
         return
+
+    with _stats_lock:
+        _written_count += len(batch)
 
     # Budget check after successful write — fail-open (network I/O is offloaded)
     try:
@@ -230,6 +240,7 @@ def reset_worker(timeout: float = 2.0) -> None:
     """Stop the background worker thread and reset queue/throttle state (for tests)."""
     global _worker_thread, _flush_req_seq, _flush_ack_seq  # noqa: PLW0603
     global _last_anomaly_check, _last_retention_check  # noqa: PLW0603
+    global _queued_count, _dropped_count, _written_count, _last_drop_warn  # noqa: PLW0603
 
     with _worker_lock:
         thread = _worker_thread
@@ -259,6 +270,11 @@ def reset_worker(timeout: float = 2.0) -> None:
 
     _last_anomaly_check = None
     _last_retention_check = None
+    with _stats_lock:
+        _queued_count = 0
+        _dropped_count = 0
+        _written_count = 0
+        _last_drop_warn = None
 
 
 def flush_worker(timeout: float = 3.0) -> None:
@@ -317,14 +333,27 @@ def flush_worker(timeout: float = 3.0) -> None:
         )
 
 
+def get_stats() -> dict[str, int]:
+    """Return a thread-safe snapshot of queue counters: queued, dropped, written."""
+    with _stats_lock:
+        return {
+            "queued": _queued_count,
+            "dropped": _dropped_count,
+            "written": _written_count,
+        }
+
+
 def enqueue_event(event: dict) -> None:
     """
-    Place *event* on the internal queue for async persistence.
+    Place *event* on the internal queue non-blockingly for async persistence.
 
-    - Blocks the caller for at most _PUT_TIMEOUT seconds.
-    - If the queue is full, the event is silently dropped with a stderr warning.
+    - Uses ``put_nowait`` so the caller thread never blocks on queue saturation.
+    - If the queue is full, increments the dropped counter and logs a
+      rate-limited warning to stderr (at most once per 60 seconds).
     - Never raises.
     """
+    global _queued_count, _dropped_count, _last_drop_warn  # noqa: PLW0603
+
     try:
         from llm_inspector.redaction import redact_event
         event = redact_event(event)
@@ -332,9 +361,21 @@ def enqueue_event(event: dict) -> None:
         pass
 
     try:
-        _event_queue.put(event, block=True, timeout=_PUT_TIMEOUT)
+        _event_queue.put_nowait(event)
+        with _stats_lock:
+            _queued_count += 1
     except queue.Full:
-        print(
-            "[llm_inspector] WARNING: event queue is full — dropping event silently.",
-            file=sys.stderr,
-        )
+        should_warn = False
+        dropped_total = 0
+        now_mono = time.monotonic()
+        with _stats_lock:
+            _dropped_count += 1
+            dropped_total = _dropped_count
+            if _last_drop_warn is None or (now_mono - _last_drop_warn) >= _DROP_WARN_INTERVAL_S:
+                _last_drop_warn = now_mono
+                should_warn = True
+        if should_warn:
+            print(
+                f"[llm_inspector] WARNING: event queue is full — dropping event(s) (total dropped: {dropped_total}).",
+                file=sys.stderr,
+            )

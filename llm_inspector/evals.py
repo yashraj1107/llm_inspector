@@ -230,6 +230,8 @@ def run_eval(dataset_name: str,
         
     passed_count = 0
     failed_count = 0
+    error_count = 0
+    first_error = None
     
     for item in dataset["items"]:
         call_ts = int(time.time())
@@ -241,6 +243,9 @@ def run_eval(dataset_name: str,
             actual_output = _make_llm_call(provider, model, item["input_json"])
         except Exception as e:
             error_msg = str(e)
+            error_count += 1
+            if first_error is None:
+                first_error = error_msg
             
         # 2. Score actual output
         if error_msg:
@@ -314,6 +319,8 @@ def run_eval(dataset_name: str,
         "total": total,
         "passed": passed_count,
         "failed": failed_count,
+        "errors": error_count,
+        "first_error": first_error,
         "pass_rate": pass_rate
     }
 

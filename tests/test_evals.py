@@ -139,5 +139,51 @@ def test_run_eval_mocked(auto_inspector):
         
     print("\nALL EVAL PIEPLINE TESTS PASSED SUCCESSFULLY!")
 
+
+def test_run_eval_reports_errors_and_first_error(auto_inspector):
+    from fastapi.testclient import TestClient
+    from llm_inspector.server import app
+
+    conn = get_connection()
+    trace_id = "trace-eval-err-" + str(uuid.uuid4())
+    with conn:
+        conn.execute(
+            "INSERT INTO traces (id, timestamp, provider, model, request_json, response_json, latency_ms, status) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                trace_id,
+                time.time(),
+                "openai",
+                "gpt-4o-mini",
+                json.dumps({"messages": [{"role": "user", "content": "hi"}]}),
+                "{}",
+                100,
+                "ok",
+            ),
+        )
+
+    ds_name = "eval_err_ds_" + str(uuid.uuid4())[:8]
+    create_dataset(ds_name, "Eval error reporting dataset")
+    add_to_dataset(ds_name, [trace_id])
+    ds = get_dataset(ds_name)
+    set_expected_output(ds_name, ds["items"][0]["item_id"], "Paris")
+
+    with patch("llm_inspector.evals._make_llm_call", side_effect=RuntimeError("API quota exceeded")):
+        summary = run_eval(ds_name, scorer="contains", model="gpt-4o-mini", provider="openai")
+
+    assert summary["total"] == 1
+    assert summary["passed"] == 0
+    assert summary["failed"] == 1
+    assert summary["pass_rate"] == 0.0
+    assert summary["errors"] == 1
+    assert summary["first_error"] == "API quota exceeded"
+
+    client = TestClient(app, base_url="http://localhost")
+    resp = client.get(f"/api/evals/{summary['eval_run_id']}")
+    assert resp.status_code == 200
+    payload = resp.json()
+    assert payload["errors"] == 1
+    assert payload["first_error"] == "API quota exceeded"
+
 if __name__ == "__main__":
     pytest.main([__file__])
