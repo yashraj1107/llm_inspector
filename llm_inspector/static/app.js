@@ -756,9 +756,11 @@ function applyFilters() {
       if (_markedFilters.hasVersions && !passVersions) return false;
       return true;
     } else {
-      // Traces tab: only root traces (or orphans)
-      const isRootOrOrphan = !t.parent_trace_id || !_traces.find(x => x.id === t.parent_trace_id);
-      if (!isRootOrOrphan) return false;
+      // Traces tab: only root traces (or orphans) in flat mode; include children in tree mode
+      if (_viewMode !== 'tree') {
+        const isRootOrOrphan = !t.parent_trace_id || !_traces.find(x => x.id === t.parent_trace_id);
+        if (!isRootOrOrphan) return false;
+      }
 
       const isOk = t.status === 'succeeded' || t.status === 'ok';
       if (isOk && !_filters.status.ok) return false;

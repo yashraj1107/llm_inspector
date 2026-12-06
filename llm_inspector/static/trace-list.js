@@ -21,7 +21,7 @@ function initSidebarToggle() {
     els.btnViewToggle.addEventListener('click', () => {
       _viewMode = _viewMode === 'flat' ? 'tree' : 'flat';
       els.btnViewToggle.querySelector('span').textContent = `View: ${_viewMode === 'flat' ? 'Flat' : 'Tree'}`;
-      renderList();
+      applyFilters();
     });
   }
 }

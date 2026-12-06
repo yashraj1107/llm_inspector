@@ -46,6 +46,29 @@ Open `http://127.0.0.1:8765` in your browser, or inspect traces from the termina
 
 ---
 
+## Dashboard Preview
+
+Run the mocked local demo without API keys to populate the UI immediately:
+
+```bash
+python examples/demo.py
+llm-inspector ui
+```
+
+**Nested Tree & Waterfall Timeline**
+
+![Tree view and waterfall timeline](docs/images/waterfall.png)
+
+**Trace Detail & Tool Calls**
+
+![Trace detail and tool call payload](docs/images/trace-detail.png)
+
+**Side-by-Side Replay Diff**
+
+![Side-by-side response diff](docs/images/replay-diff.png)
+
+---
+
 ## Supported Providers
 
 See [docs/SUPPORT_MATRIX.md](docs/SUPPORT_MATRIX.md) for the exact per-provider matrix verified by automated integration and xfail tests.
