@@ -39,6 +39,9 @@ jobs:
           python -m twine check "${{ runner.temp }}/dist/*"
           python scripts/check_dist.py "${{ runner.temp }}/dist"
 
+      - name: Clean-install wheel smoke test
+        run: python scripts/smoke_test.py --dist-dir "${{ runner.temp }}/dist"
+
   test-base-install:
     name: Base install only (.[dev], Python 3.11)
     runs-on: ubuntu-latest
