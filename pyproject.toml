@@ -1,29 +1,57 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "llm-inspector"
 version = "0.4.1"
 description = "Local-first capture, inspection, and replay for LLM API calls — Chrome DevTools for AI calls."
-readme = "README.md"
+readme = { file = "README.md", content-type = "text/markdown" }
 requires-python = ">=3.11"
-license = {text = "MIT"}
+license = "MIT"
+license-files = ["LICENSE"]
 authors = [
   {name = "Yashraj Sawant"}
 ]
+keywords = [
+  "llm",
+  "observability",
+  "tracing",
+  "debugging",
+  "openai",
+  "anthropic",
+  "gemini",
+  "cohere",
+  "bedrock",
+  "sqlite",
+]
 classifiers = [
+  "Development Status :: 4 - Beta",
   "Programming Language :: Python :: 3",
-  "License :: OSI Approved :: MIT License",
+  "Programming Language :: Python :: 3 :: Only",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
   "Operating System :: OS Independent",
   "Intended Audience :: Developers",
   "Topic :: Software Development :: Debuggers",
+  "Topic :: System :: Monitoring",
+  "Topic :: Scientific/Engineering :: Artificial Intelligence",
+  "Typing :: Typed",
 ]
 dependencies = [
   "fastapi>=0.100",
   "uvicorn>=0.23",
   "python-dotenv>=1.0",
 ]
+
+[project.urls]
+Homepage = "https://github.com/yashraj1107/llm_inspector"
+Repository = "https://github.com/yashraj1107/llm_inspector"
+Issues = "https://github.com/yashraj1107/llm_inspector/issues"
+Changelog = "https://github.com/yashraj1107/llm_inspector/blob/main/CHANGELOG.md"
+Documentation = "https://github.com/yashraj1107/llm_inspector/blob/main/README.md"
 
 [project.optional-dependencies]
 openai = ["openai>=1.0"]
@@ -58,7 +86,7 @@ markers = [
 where = ["."]
 include = ["llm_inspector*"]
 [tool.setuptools.package-data]
-llm_inspector = ["static/*", "static/**/*"]
+llm_inspector = ["py.typed", "static/*", "static/**/*"]
 
 [project.scripts]
 llm-inspector = "llm_inspector.cli:main"
