@@ -1,31 +1,11 @@
 'use strict';
 
-// replay.js — Replay/Compare tab UI: provider dropdown, grouped model dropdown,
-// custom model input, submit functions.
-//
-// Note: MODEL_OPTIONS must be updated manually whenever providers release new models.
-// This list is NOT automatically fetched from any API.
-const MODEL_OPTIONS = {
-  openai: {
-    "Latest": ["gpt-4o", "gpt-4o-mini", "o1-preview", "o1-mini"],
-    "Other": ["gpt-3.5-turbo", "gpt-4-turbo"]
-  },
-  anthropic: {
-    "Latest": ["claude-3-5-sonnet-20241022", "claude-3-5-haiku-20241022"],
-    "Other": ["claude-3-opus-20240229", "claude-3-sonnet-20240229", "claude-3-haiku-20240307"]
-  },
-  gemini: {
-    "Latest": ["gemini-1.5-pro", "gemini-1.5-flash", "gemini-1.5-flash-8b"],
-    "Other": ["gemini-1.0-pro"]
-  },
-  deepseek: {
-    "Latest": ["deepseek-chat", "deepseek-coder"]
-  }
-};
+// replay.js — Replay/Compare tab UI: provider dropdown, model input, submit functions.
+const MODEL_OPTIONS = {};
 
-// Build a grouped <select> for a given provider. Ends with a "Custom..." option.
+// Build a model <select> for a given provider. Defaults to entering any custom model ID.
 // selectId: the id to assign to the <select> element.
-// defaultVal: pre-select this model if it's in the list.
+// defaultVal: pre-select this model if it's in the preset list.
 function renderModelDropdownHtml(provider, selectId, defaultVal = '') {
   let html = `<select id="${esc(selectId)}" style="width:100%; padding:6px; border-radius:4px; border:1px solid var(--border-color); background:var(--bg-tertiary); color:var(--text-main); margin-bottom:8px;">`;
 
@@ -42,8 +22,8 @@ function renderModelDropdownHtml(provider, selectId, defaultVal = '') {
     }
   }
 
-  const customSelected = (!found && defaultVal) ? 'selected' : '';
-  html += `<option value="custom" ${customSelected}>Custom...</option>`;
+  const customSelected = (!found || !defaultVal) ? 'selected' : '';
+  html += `<option value="custom" ${customSelected}>Custom model ID...</option>`;
   html += `</select>`;
   return html;
 }
@@ -80,7 +60,7 @@ function renderReplayTab(t) {
         <div id="replay-model-dropdown-container">
            ${renderModelDropdownHtml(t.provider, 'replay-model-select', t.model)}
         </div>
-        <input type="text" id="replay-model-input" value="${esc(t.model)}" placeholder="e.g. custom-model-v2" style="display:none;" />
+        <input type="text" id="replay-model-input" value="${esc(t.model)}" placeholder="Enter model ID" style="display:none;" />
 
         <label>Edit Last User Message</label>
         <textarea id="replay-msg-input">${esc(lastMsg)}</textarea>
@@ -146,7 +126,7 @@ function renderCompareTab() {
            <div id="compare-model-dropdown-container">
              ${renderModelDropdownHtml(_availableEnvProviders.find(p => p.available)?.provider || 'openai', 'compare-model-select')}
            </div>
-           <input type="text" id="compare-model-input" placeholder="e.g. custom-model-v2" style="display:none; margin-top:4px;" />
+           <input type="text" id="compare-model-input" placeholder="Enter model ID" style="display:none; margin-top:4px;" />
         </div>
         <button class="btn-secondary" id="btn-add-compare" style="height:34px;">Add</button>
       </div>
