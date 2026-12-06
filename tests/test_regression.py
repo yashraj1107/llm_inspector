@@ -12,10 +12,7 @@ from llm_inspector.evals import run_eval, compare_eval_runs, run_regression
 
 load_dotenv()
 
-# Initialize inspector pipeline
-llm_inspector.auto()
-
-def test_regression_pipeline():
+def test_regression_pipeline(auto_inspector):
     conn = get_connection()
 
     # ───────────────────────────────────────────────────────────────────────
@@ -55,37 +52,44 @@ def test_regression_pipeline():
     # ───────────────────────────────────────────────────────────────────────
     # 2. Run BASELINE eval
     # ───────────────────────────────────────────────────────────────────────
-    print("\n[2] Running BASELINE eval...")
-    baseline_summary = run_eval(
-        dataset_name=ds_name,
-        scorer="contains",
-        model="deepseek-chat",
-        provider="deepseek",
-        run_name="Baseline Run"
-    )
-    print(f"    Baseline summary: {baseline_summary}")
-    assert baseline_summary["total"] == 2
-    assert "eval_run_id" in baseline_summary
-    assert baseline_summary["pass_rate"] is not None
-    print("    PASS: Baseline eval finished.")
+    def fake_llm_call(provider, model, input_json):
+        text = json.dumps(input_json)
+        return "Berlin" if "Germany" in text else "Rome"
 
-    # ───────────────────────────────────────────────────────────────────────
-    # 3. Run REGRESSION eval
-    # ───────────────────────────────────────────────────────────────────────
-    print("\n[3] Running REGRESSION eval...")
-    regression_report = run_regression(
-        dataset_name=ds_name,
-        baseline_run_id=baseline_summary["eval_run_id"],
-        scorer="contains",
-        model="deepseek-chat",
-        provider="deepseek",
-        run_name="Regression Run"
-    )
-    print(f"    Regression report: {regression_report}")
-    assert regression_report["baseline_run_id"] == baseline_summary["eval_run_id"]
-    assert "new_run_id" in regression_report
-    assert regression_report["new_pass_rate"] >= regression_report["baseline_pass_rate"]
-    assert regression_report["regressed"] is False
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr("llm_inspector.evals._make_llm_call", fake_llm_call)
+        print("\n[2] Running BASELINE eval...")
+        baseline_summary = run_eval(
+            dataset_name=ds_name,
+            scorer="contains",
+            model="deepseek-chat",
+            provider="deepseek",
+            run_name="Baseline Run"
+        )
+        print(f"    Baseline summary: {baseline_summary}")
+        assert baseline_summary["total"] == 2
+        assert baseline_summary["passed"] == 2
+        assert "eval_run_id" in baseline_summary
+        assert baseline_summary["pass_rate"] == 1.0
+        print("    PASS: Baseline eval finished.")
+
+        # ───────────────────────────────────────────────────────────────────
+        # 3. Run REGRESSION eval
+        # ───────────────────────────────────────────────────────────────────
+        print("\n[3] Running REGRESSION eval...")
+        regression_report = run_regression(
+            dataset_name=ds_name,
+            baseline_run_id=baseline_summary["eval_run_id"],
+            scorer="contains",
+            model="deepseek-chat",
+            provider="deepseek",
+            run_name="Regression Run"
+        )
+        print(f"    Regression report: {regression_report}")
+        assert regression_report["baseline_run_id"] == baseline_summary["eval_run_id"]
+        assert "new_run_id" in regression_report
+        assert regression_report["new_pass_rate"] == 1.0
+        assert regression_report["regressed"] is False
     print("    PASS: Regression run completed with no regression detected.")
 
     # ───────────────────────────────────────────────────────────────────────

@@ -6,7 +6,7 @@ import re
 import json
 import uuid
 import time
-import datetime
+from llm_inspector._time import utcnow_naive
 from llm_inspector.storage import get_connection
 from llm_inspector.datasets import get_dataset
 
@@ -215,7 +215,7 @@ def run_eval(dataset_name: str,
             model = "gpt-4o"
 
     eval_run_id = str(uuid.uuid4())
-    started_at = datetime.datetime.utcnow().isoformat()
+    started_at = utcnow_naive().isoformat()
     name = run_name or f"Eval - {dataset_name} ({started_at[:16]})"
     
     # Insert initial eval_run
@@ -288,12 +288,12 @@ def run_eval(dataset_name: str,
                     score_res["score"],
                     1 if score_res["passed"] else 0,
                     score_res["rationale"],
-                    datetime.datetime.utcnow().isoformat()
+                    utcnow_naive().isoformat()
                 )
             )
             
     # Complete eval run
-    completed_at = datetime.datetime.utcnow().isoformat()
+    completed_at = utcnow_naive().isoformat()
     with conn:
         conn.execute(
             """

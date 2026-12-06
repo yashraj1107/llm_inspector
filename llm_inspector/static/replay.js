@@ -27,16 +27,16 @@ const MODEL_OPTIONS = {
 // selectId: the id to assign to the <select> element.
 // defaultVal: pre-select this model if it's in the list.
 function renderModelDropdownHtml(provider, selectId, defaultVal = '') {
-  let html = `<select id="${selectId}" style="width:100%; padding:6px; border-radius:4px; border:1px solid var(--border-color); background:var(--bg-tertiary); color:var(--text-main); margin-bottom:8px;">`;
+  let html = `<select id="${esc(selectId)}" style="width:100%; padding:6px; border-radius:4px; border:1px solid var(--border-color); background:var(--bg-tertiary); color:var(--text-main); margin-bottom:8px;">`;
 
   let found = false;
   if (provider && MODEL_OPTIONS[provider]) {
     for (const [groupName, models] of Object.entries(MODEL_OPTIONS[provider])) {
-      html += `<optgroup label="${groupName}">`;
+      html += `<optgroup label="${esc(groupName)}">`;
       for (const m of models) {
         const selected = (m === defaultVal) ? 'selected' : '';
         if (selected) found = true;
-        html += `<option value="${m}" ${selected}>${m}</option>`;
+        html += `<option value="${esc(m)}" ${selected}>${esc(m)}</option>`;
       }
       html += `</optgroup>`;
     }
@@ -58,7 +58,7 @@ function renderReplayTab(t) {
     const disabled = !p.available;
     const label = p.provider + (disabled ? " (No API key — add to .env)" : "");
     const selected = (p.provider === t.provider && p.available) ? "selected" : "";
-    return `<option value="${p.provider}" ${disabled ? "disabled" : ""} ${selected}>${label}</option>`;
+    return `<option value="${esc(p.provider)}" ${disabled ? "disabled" : ""} ${selected}>${esc(label)}</option>`;
   }).join('');
 
   els.tabContent.innerHTML += `
@@ -128,7 +128,7 @@ function renderCompareTab() {
   const providerOpts = _availableEnvProviders.map(p => {
     const disabled = !p.available;
     const label = p.provider + (disabled ? " (No API key — add to .env)" : "");
-    return `<option value="${p.provider}" ${disabled ? "disabled" : ""}>${label}</option>`;
+    return `<option value="${esc(p.provider)}" ${disabled ? "disabled" : ""}>${esc(label)}</option>`;
   }).join('');
 
   els.tabContent.innerHTML += `
@@ -170,15 +170,17 @@ function renderCompareTab() {
     listEl.innerHTML = window._compareCombinations.map((item, idx) => `
        <div style="display:flex; justify-content:space-between; background:var(--bg-tertiary); padding:6px 12px; border-radius:4px; border:1px solid var(--border-color);">
           <span><strong>${esc(item.provider)}</strong>: ${esc(item.model)}</span>
-          <button onclick="removeCompareItem(${idx})" style="background:none; border:none; color:var(--accent-red); cursor:pointer;">&times;</button>
+          <button class="btn-remove-compare" data-idx="${idx}" style="background:none; border:none; color:var(--accent-red); cursor:pointer;">&times;</button>
        </div>
     `).join('');
+    Array.from(listEl.querySelectorAll('.btn-remove-compare')).forEach(btn => {
+      btn.addEventListener('click', () => {
+        const idx = parseInt(btn.dataset.idx, 10);
+        window._compareCombinations.splice(idx, 1);
+        renderCompareList();
+      });
+    });
     document.getElementById('btn-submit-compare').disabled = window._compareCombinations.length < 1;
-  };
-
-  window.removeCompareItem = (idx) => {
-    window._compareCombinations.splice(idx, 1);
-    renderCompareList();
   };
 
   // Model dropdown ↔ custom input visibility

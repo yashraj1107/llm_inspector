@@ -1,6 +1,7 @@
 import time
 import uuid
 import datetime
+from llm_inspector._time import utcnow_naive
 from llm_inspector.storage import get_connection
 
 def median(lst):
@@ -158,8 +159,9 @@ def run_anomaly_checks() -> list:
     """
     conn = get_connection()
     try:
-        now_iso = datetime.datetime.utcnow().isoformat()
-        one_hour_ago = (datetime.datetime.utcnow() - datetime.timedelta(hours=1)).isoformat()
+        now = utcnow_naive()
+        now_iso = now.isoformat()
+        one_hour_ago = (now - datetime.timedelta(hours=1)).isoformat()
         
         lat_anoms = check_latency_anomaly()
         err_anoms = check_error_rate_anomaly()
@@ -190,13 +192,13 @@ def run_anomaly_checks() -> list:
                     (alert_id, mock_budget_id, now_iso, 0.0, 0.0, "anomaly", anom["message"])
                 )
                 
-            # Fire notifications
-            from llm_inspector.budgets import _fire_notification
-            
+            # Fire notifications asynchronously
+            from llm_inspector.budgets import _dispatch_notification
+
             budget_channels = conn.execute(
                 "SELECT DISTINCT notify_webhook, notify_slack FROM budgets WHERE notify_webhook IS NOT NULL OR notify_slack IS NOT NULL"
             ).fetchall()
-            
+
             for ch in budget_channels:
                 webhook, slack = ch
                 mock_budget = {
@@ -208,7 +210,7 @@ def run_anomaly_checks() -> list:
                     "notify_webhook": webhook,
                     "notify_slack": slack
                 }
-                _fire_notification(mock_budget, current_spend=0.0)
+                _dispatch_notification(mock_budget, current_spend=0.0)
                 
             fired_anoms.append(anom)
             

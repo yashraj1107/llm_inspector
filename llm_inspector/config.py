@@ -16,6 +16,7 @@ def configure(**kwargs) -> None:
         deepseek_base_url   str  (default: "https://api.deepseek.com")
         custom_api_key      str  (for any OpenAI-compatible provider)
         custom_base_url     str  (for Ollama, vLLM, etc.)
+        db_path             str | Path (override SQLite database path)
         sample_rate         float, 0.0 to 1.0 (default 1.0 = capture all)
         error_sample_rate   float, 0.0 to 1.0 (default 1.0 = capture all errors)
         redact_emails          bool (default False)

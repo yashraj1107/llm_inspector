@@ -107,7 +107,7 @@ async function fetchCostStats() {
   try {
     const stats = await apiFetchCostStats();  // api.js
     document.getElementById('nav-cost-today').textContent = '$' + stats.today.toFixed(4);
-    document.getElementById('nav-cost-today').title = `Week: $${stats.week.toFixed(4)} | All-Time: $${stats.all_time.toFixed(4)}`;
+    document.getElementById('nav-cost-today').title = `Week: $${stats.week.toFixed(4)} | All-Time: $${stats.all.toFixed(4)}`;
   } catch (err) { console.error('Cost stats error:', err); }
 }
 
@@ -432,7 +432,10 @@ function attachStaticListeners() {
       try {
         if (alreadyUp) {
           // Delete
-          const res = await fetch(`/api/traces/${encodeURIComponent(t.id)}/annotation`, { method: 'DELETE' });
+          const res = await fetch(`/api/traces/${encodeURIComponent(t.id)}/annotation`, {
+            method: 'DELETE',
+            headers: { 'Content-Type': 'application/json' }
+          });
           if (!res.ok) throw new Error(await res.text());
           t.annotation = null;
         } else {
@@ -464,7 +467,10 @@ function attachStaticListeners() {
       try {
         if (alreadyDown) {
           // Delete
-          const res = await fetch(`/api/traces/${encodeURIComponent(t.id)}/annotation`, { method: 'DELETE' });
+          const res = await fetch(`/api/traces/${encodeURIComponent(t.id)}/annotation`, {
+            method: 'DELETE',
+            headers: { 'Content-Type': 'application/json' }
+          });
           if (!res.ok) throw new Error(await res.text());
           t.annotation = null;
         } else {
@@ -716,7 +722,7 @@ async function fetchData() {
     applyFilters();
     refreshAlertsBell();
   } catch (err) {
-    els.listContainer.innerHTML = `<div class="empty-msg" style="padding:20px; color:var(--accent-red)">Error loading traces: ${err.message}</div>`;
+    els.listContainer.innerHTML = `<div class="empty-msg" style="padding:20px; color:var(--accent-red)">Error loading traces: ${esc(err.message)}</div>`;
   }
 }
 
@@ -786,7 +792,7 @@ function applyFilters() {
   renderList();  // trace-list.js
 }
 
-// Global toggle callbacks (used by inline onchange= handlers in sidebar HTML)
+// Global toggle callbacks (invoked by sidebar checkbox listeners in trace-list.js)
 window.toggleAllStatus = (checked) => { _filters.status.ok = checked; _filters.status.fail = checked; _filters.failureTypes.clear(); applyFilters(); renderSidebar(); };
 window.toggleStatus = (type, checked) => { _filters.status[type] = checked; applyFilters(); renderSidebar(); };
 window.toggleFailureType = (ftype, checked) => { checked ? _filters.failureTypes.add(ftype) : _filters.failureTypes.delete(ftype); applyFilters(); };
@@ -810,7 +816,7 @@ async function selectTrace(id) {
     }
   }
 
-  const node = els.listContainer.querySelector(`.trace-row[data-id="${id}"]`);
+  const node = Array.from(els.listContainer.querySelectorAll('.trace-row')).find(c => c.dataset.id === id);
   if (node) node.classList.add('active');
 
   _selectedTrace = _traces.find(t => t.id === id);
@@ -827,7 +833,7 @@ async function selectTrace(id) {
 
     renderDetail();
   } catch (err) {
-    els.tabContent.innerHTML = `<div class="empty-msg" style="color:var(--accent-red)">${err.message}</div>`;
+    els.tabContent.innerHTML = `<div class="empty-msg" style="color:var(--accent-red)">${esc(err.message)}</div>`;
   }
 }
 
@@ -983,15 +989,18 @@ function renderTabContent() {
             const lbl = i === 0 ? 'v1 (original)' : `v${i + 1}`;
             const timeStr = new Date(h.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
             return `
-              <div onclick="selectTrace('${h.id}')" style="cursor:pointer; flex-shrink:0; border:1px solid ${isCurr ? 'var(--accent-blue)' : 'var(--border-color)'}; background:${isCurr ? 'var(--bg-primary)' : 'transparent'}; padding:6px 12px; border-radius:4px; display:flex; flex-direction:column; gap:2px;">
+              <div class="version-history-chip" data-trace-id="${esc(h.id)}" style="cursor:pointer; flex-shrink:0; border:1px solid ${isCurr ? 'var(--accent-blue)' : 'var(--border-color)'}; background:${isCurr ? 'var(--bg-primary)' : 'transparent'}; padding:6px 12px; border-radius:4px; display:flex; flex-direction:column; gap:2px;">
                 <span style="font-size:12px; font-weight:${isCurr ? '600' : '500'}; color:${isCurr ? 'var(--accent-blue)' : 'var(--text-dark)'};">${lbl}</span>
-                <span style="font-size:10px; color:var(--text-light);">${h.model} • ${timeStr}</span>
+                <span style="font-size:10px; color:var(--text-light);">${esc(h.model)} • ${timeStr}</span>
               </div>
             `;
           }).join('')}
         </div>
       </div>
     `;
+    Array.from(els.tabContent.querySelectorAll('.version-history-chip')).forEach(chip => {
+      chip.addEventListener('click', () => selectTrace(chip.dataset.traceId));
+    });
   }
 
   if (_activeTab === 'REQUEST') {
@@ -1025,7 +1034,12 @@ function renderTabContent() {
 // ── Helpers ───────────────────────────────────────────────────────────────────
 function esc(str) {
   if (str == null) return '';
-  return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
 function debounce(func, wait) {
@@ -1187,7 +1201,7 @@ async function renderTimelineTab(t) {
       
       chartHtml += `
         <div class="timeline-row ${isSelected ? 'active' : ''}">
-          <div class="timeline-row-label" title="${esc(label)}" onclick="selectTrace('${x.id}')">
+          <div class="timeline-row-label" title="${esc(label)}" data-trace-id="${esc(x.id)}">
             ${esc(label)}
           </div>
           <div class="timeline-chart-area">
@@ -1202,6 +1216,9 @@ async function renderTimelineTab(t) {
     
     chartHtml += `</div>`;
     els.tabContent.innerHTML = chartHtml;
+    Array.from(els.tabContent.querySelectorAll('.timeline-row-label')).forEach(lbl => {
+      lbl.addEventListener('click', () => selectTrace(lbl.dataset.traceId));
+    });
     
   } catch (err) {
     els.tabContent.innerHTML = `<div class="empty-msg" style="color:var(--accent-red)">Error loading timeline: ${esc(err.message)}</div>`;
@@ -1557,9 +1574,17 @@ async function selectDataset(name) {
       const headerEl = document.createElement('div');
       headerEl.style.cssText = 'display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border-color); padding-bottom: 6px;';
       headerEl.innerHTML = `
-        <span style="font-size: 11px; font-family: var(--font-mono); color: var(--text-light);">Item ID: ${item.item_id}</span>
-        ${item.trace_id ? `<span style="font-size: 11px; color: var(--accent-blue); cursor: pointer;" onclick="selectTrace('${item.trace_id}'); document.querySelector('[data-tab=\\'Traces\\']').click();">Original Trace</span>` : '<span style="font-size: 11px; color: var(--text-light);">Original Trace Deleted</span>'}
+        <span style="font-size: 11px; font-family: var(--font-mono); color: var(--text-light);">Item ID: ${esc(item.item_id)}</span>
+        ${item.trace_id ? `<span class="btn-view-original-trace" data-trace-id="${esc(item.trace_id)}" style="font-size: 11px; color: var(--accent-blue); cursor: pointer;">Original Trace</span>` : '<span style="font-size: 11px; color: var(--text-light);">Original Trace Deleted</span>'}
       `;
+      const origLink = headerEl.querySelector('.btn-view-original-trace');
+      if (origLink) {
+        origLink.addEventListener('click', () => {
+          selectTrace(origLink.dataset.traceId);
+          const tracesTabBtn = document.querySelector('[data-tab="Traces"]');
+          if (tracesTabBtn) tracesTabBtn.click();
+        });
+      }
       itemEl.appendChild(headerEl);
       
       const bodyEl = document.createElement('div');
@@ -1575,8 +1600,8 @@ async function selectDataset(name) {
       rightCol.style.cssText = 'display: flex; flex-direction: column; gap: 6px;';
       rightCol.innerHTML = `
         <label style="font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--text-light);">Expected Output</label>
-        <textarea class="expected-output-textarea" data-item-id="${item.item_id}" rows="4" style="width: 100%; box-sizing: border-box; background: var(--bg-primary); color: var(--text-main); border: 1px solid var(--border-color); border-radius: 4px; padding: 6px 10px; font-size: 12px; resize: vertical;" placeholder="Expected output text...">${esc(item.expected_output)}</textarea>
-        <button class="btn-primary btn-save-expected" data-item-id="${item.item_id}" style="align-self: flex-end; font-size: 11px; padding: 4px 8px;">Save Expected</button>
+        <textarea class="expected-output-textarea" data-item-id="${esc(item.item_id)}" rows="4" style="width: 100%; box-sizing: border-box; background: var(--bg-primary); color: var(--text-main); border: 1px solid var(--border-color); border-radius: 4px; padding: 6px 10px; font-size: 12px; resize: vertical;" placeholder="Expected output text...">${esc(item.expected_output)}</textarea>
+        <button class="btn-primary btn-save-expected" data-item-id="${esc(item.item_id)}" style="align-self: flex-end; font-size: 11px; padding: 4px 8px;">Save Expected</button>
       `;
       bodyEl.appendChild(rightCol);
       
@@ -1649,7 +1674,8 @@ function initDatasetsTabEvents() {
       
       try {
         const res = await fetch(`/api/datasets/${encodeURIComponent(_selectedDatasetName)}`, {
-          method: 'DELETE'
+          method: 'DELETE',
+          headers: { 'Content-Type': 'application/json' }
         });
         if (!res.ok) throw new Error(await res.text());
         
@@ -1831,11 +1857,11 @@ async function loadEvalHistory(datasetName) {
       const badgeColor = r.passed_items === r.total_items ? 'var(--accent-green)' : 'var(--accent-red)';
       
       return `
-        <div class="eval-run-row" data-id="${r.id}" style="cursor: pointer; padding: 12px; border: 1px solid var(--border-color); border-radius: 6px; background: var(--bg-tertiary); display: flex; justify-content: space-between; align-items: center; transition: all 0.2s;">
+        <div class="eval-run-row" data-id="${esc(r.id)}" style="cursor: pointer; padding: 12px; border: 1px solid var(--border-color); border-radius: 6px; background: var(--bg-tertiary); display: flex; justify-content: space-between; align-items: center; transition: all 0.2s;">
           <div style="display: flex; flex-direction: column; gap: 4px;">
             <strong style="color: var(--text-main); font-size: 13px;">${esc(r.name)}</strong>
             <span style="font-size: 11px; color: var(--text-light);">
-              Scorer: <span style="font-family: var(--font-mono);">${r.scorer_type || '—'}</span> • Model: ${esc(r.model)} (${esc(r.provider)})
+              Scorer: <span style="font-family: var(--font-mono);">${esc(r.scorer_type || '—')}</span> • Model: ${esc(r.model)} (${esc(r.provider)})
             </span>
             <span style="font-size: 10px; color: var(--text-light);">${dateStr}</span>
           </div>
@@ -1843,7 +1869,7 @@ async function loadEvalHistory(datasetName) {
             <span style="font-size: 14px; font-weight: 700; color: ${badgeColor};">${r.passed_items}/${r.total_items} Passed</span>
             <div style="display: flex; gap: 6px; align-items: center;">
               <span style="font-size: 11px; background: var(--bg-primary); border: 1px solid var(--border-color); border-radius: 4px; padding: 2px 6px; color: var(--text-light);">${rate} rate</span>
-              <button class="btn-primary btn-run-regression" data-id="${r.id}" data-name="${esc(r.name)}" style="font-size: 10px; padding: 2px 6px; background: var(--accent-blue); border-color: var(--accent-blue);">Regression</button>
+              <button class="btn-primary btn-run-regression" data-id="${esc(r.id)}" data-name="${esc(r.name)}" style="font-size: 10px; padding: 2px 6px; background: var(--accent-blue); border-color: var(--accent-blue);">Regression</button>
             </div>
           </div>
         </div>
@@ -1936,7 +1962,7 @@ async function renderEvalRunResults(runId) {
           <div>
             <h4 style="margin: 0 0 4px 0; color: var(--text-main); font-size: 15px;">${esc(run.name)}</h4>
             <span style="font-size: 11px; color: var(--text-light);">
-              Model: ${esc(run.model)} (${esc(run.provider)}) • Baseline Run ID: ${run.baseline_run_id}
+              Model: ${esc(run.model)} (${esc(run.provider)}) • Baseline Run ID: ${esc(run.baseline_run_id)}
             </span>
           </div>
           <div style="text-align: right;">
@@ -1994,14 +2020,14 @@ async function renderEvalRunResults(runId) {
             <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border-color); padding-bottom: 8px;">
               <strong style="color: var(--text-main); font-size: 13px;">Item #${idx + 1}</strong>
               <div style="display: flex; gap: 8px; align-items: center;">
-                ${item.trace_id ? `<span style="font-size: 11px; color: var(--accent-blue); cursor: pointer;" onclick="selectTrace('${item.trace_id}'); document.querySelector('[data-tab=\\'Traces\\']').click();">View Trace</span>` : ''}
+                ${item.trace_id ? `<span class="btn-view-eval-trace" data-trace-id="${esc(item.trace_id)}" style="font-size: 11px; color: var(--accent-blue); cursor: pointer;">View Trace</span>` : ''}
                 <span style="font-size: 10px; font-weight: 700; background: ${statusBadgeBg}; border: 1px solid ${statusBadgeColor}; color: ${statusBadgeColor}; padding: 2px 8px; border-radius: 12px;">${statusBadgeText}</span>
               </div>
             </div>
             <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px;">
               <div>
                 <label style="font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--text-light); display: block; margin-bottom: 4px;">Prompt Input</label>
-                <div class="json-tree-container" id="eval-json-tree-${item.id}"></div>
+                <div class="json-tree-container" data-eval-item-idx="${idx}"></div>
               </div>
               <div style="display: flex; flex-direction: column; gap: 8px;">
                 <div>
@@ -2052,14 +2078,14 @@ async function renderEvalRunResults(runId) {
             <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border-color); padding-bottom: 8px;">
               <strong style="color: var(--text-main); font-size: 13px;">Item #${idx + 1}</strong>
               <div style="display: flex; gap: 8px; align-items: center;">
-                ${item.trace_id ? `<span style="font-size: 11px; color: var(--accent-blue); cursor: pointer;" onclick="selectTrace('${item.trace_id}'); document.querySelector('[data-tab=\\'Traces\\']').click();">View Trace</span>` : ''}
+                ${item.trace_id ? `<span class="btn-view-eval-trace" data-trace-id="${esc(item.trace_id)}" style="font-size: 11px; color: var(--accent-blue); cursor: pointer;">View Trace</span>` : ''}
                 <span style="font-size: 10px; font-weight: 700; background: ${badgeBg}; border: 1px solid ${badgeBorder}; color: ${badgeTextCol}; padding: 2px 8px; border-radius: 12px;">${badgeText}</span>
               </div>
             </div>
             <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px;">
               <div>
                 <label style="font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--text-light); display: block; margin-bottom: 4px;">Prompt Input</label>
-                <div class="json-tree-container" id="eval-json-tree-${item.id}"></div>
+                <div class="json-tree-container" data-eval-item-idx="${idx}"></div>
               </div>
               <div style="display: flex; flex-direction: column; gap: 8px;">
                 <div>
@@ -2082,12 +2108,19 @@ async function renderEvalRunResults(runId) {
       }).join('');
     }
 
-    // Dynamically insert JSON trees
-    run.results.forEach(item => {
-      const container = document.getElementById(`eval-json-tree-${item.id}`);
+    // Dynamically insert JSON trees and wire View Trace links without inline onclick
+    run.results.forEach((item, idx) => {
+      const container = detailsEl.querySelector(`.json-tree-container[data-eval-item-idx="${idx}"]`);
       if (container) {
         container.appendChild(createJsonTree(item.input_json));
       }
+    });
+    Array.from(detailsEl.querySelectorAll('.btn-view-eval-trace')).forEach(el => {
+      el.addEventListener('click', () => {
+        selectTrace(el.dataset.traceId);
+        const tracesTabBtn = document.querySelector('[data-tab="Traces"]');
+        if (tracesTabBtn) tracesTabBtn.click();
+      });
     });
 
   } catch (err) {
@@ -2163,12 +2196,12 @@ async function renderBudgetsTab() {
           <div style="background: var(--bg-tertiary); border: 1px solid var(--border-color); border-radius: 6px; padding: 16px; margin-bottom: 12px; display: flex; flex-direction: column; gap: 10px;">
             <div style="display: flex; justify-content: space-between; align-items: center;">
               <div>
-                <strong style="color: var(--text-main); font-size: 14px; text-transform: capitalize;">${b.scope_type}${scopeValStr}</strong>
-                <div style="font-size: 11px; color: var(--text-light); margin-top: 2px;">Period: <span style="font-family: var(--font-mono);">${b.period}</span></div>
+                <strong style="color: var(--text-main); font-size: 14px; text-transform: capitalize;">${esc(b.scope_type)}${scopeValStr}</strong>
+                <div style="font-size: 11px; color: var(--text-light); margin-top: 2px;">Period: <span style="font-family: var(--font-mono);">${esc(b.period)}</span></div>
               </div>
               <div style="display: flex; gap: 12px; align-items: center;">
                 <span style="font-size: 13px; font-weight: 700; color: var(--text-main);">${spendStr} / ${limitStr}</span>
-                <button class="btn-secondary btn-delete-budget" data-id="${b.budget_id}" style="padding: 4px 8px; font-size: 11px; color: var(--accent-red); border-color: var(--accent-red);">Delete</button>
+                <button class="btn-secondary btn-delete-budget" data-id="${esc(b.budget_id)}" style="padding: 4px 8px; font-size: 11px; color: var(--accent-red); border-color: var(--accent-red);">Delete</button>
               </div>
             </div>
             <div style="width: 100%; background: var(--bg-primary); border-radius: 4px; height: 8px; overflow: hidden; border: 1px solid var(--border-color);">
@@ -2198,7 +2231,7 @@ async function renderBudgetsTab() {
               <p style="margin: 0 0 4px 0; color: var(--text-main); font-size: 13px; font-weight: 500;">${esc(a.message)}</p>
               <span style="font-size: 11px; color: var(--text-light);">${dateStr}</span>
             </div>
-            <button class="btn-primary btn-ack-alert" data-id="${a.alert_id}" style="padding: 4px 8px; font-size: 11px;">Acknowledge</button>
+            <button class="btn-primary btn-ack-alert" data-id="${esc(a.alert_id)}" style="padding: 4px 8px; font-size: 11px;">Acknowledge</button>
           </div>
         `;
       }).join('');
@@ -2306,7 +2339,7 @@ async function renderBudgetsTab() {
           } else {
             checkResult.innerHTML = anomalies.map(a => `
               <div style="margin-bottom:6px; border-bottom:1px solid var(--border-color); padding-bottom:4px; color:var(--accent-red);">
-                <strong>${a.type.toUpperCase()}:</strong> ${esc(a.message)}
+                <strong>${esc(String(a.type || '').toUpperCase())}:</strong> ${esc(a.message)}
               </div>
             `).join('');
           }
@@ -2368,7 +2401,10 @@ async function renderBudgetsTab() {
         const id = btn.dataset.id;
         if (!confirm('Are you sure you want to delete this budget limit?')) return;
         try {
-          const res = await fetch(`/api/budgets/${id}`, { method: 'DELETE' });
+          const res = await fetch(`/api/budgets/${id}`, {
+            method: 'DELETE',
+            headers: { 'Content-Type': 'application/json' }
+          });
           if (!res.ok) throw new Error(await res.text());
           await renderBudgetsTab();
           await checkBudgetWarnings();
@@ -2382,7 +2418,10 @@ async function renderBudgetsTab() {
       btn.addEventListener('click', async () => {
         const id = btn.dataset.id;
         try {
-          const res = await fetch(`/api/budgets/alerts/${id}/acknowledge`, { method: 'POST' });
+          const res = await fetch(`/api/budgets/alerts/${id}/acknowledge`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' }
+          });
           if (!res.ok) throw new Error(await res.text());
           await renderBudgetsTab();
         } catch (err) {
@@ -2427,12 +2466,12 @@ function generateCostChartSvg(timeline) {
     const y = paddingTop + chartHeight - barHeight;
     
     svgContent += `
-      <rect x="${x}" y="${y}" width="${barWidth}" height="${barHeight}" fill="var(--accent-blue)" rx="2" style="transition: all 0.3s; opacity: 0.85;" onmouseover="this.style.opacity=1" onmouseout="this.style.opacity=0.85">
-        <title>${item.bucket}: $${item.total_cost.toFixed(6)} (${item.trace_count} trace(s))</title>
+      <rect x="${x}" y="${y}" width="${barWidth}" height="${barHeight}" fill="var(--accent-blue)" rx="2" style="transition: all 0.3s; opacity: 0.85;">
+        <title>${esc(item.bucket)}: $${item.total_cost.toFixed(6)} (${item.trace_count} trace(s))</title>
       </rect>
     `;
     
-    let label = item.bucket;
+    let label = String(item.bucket || '');
     if (label.length > 10) {
       label = label.substring(11);
     } else if (label.length === 10) {
@@ -2440,7 +2479,7 @@ function generateCostChartSvg(timeline) {
     }
     
     svgContent += `
-      <text x="${x + barWidth/2}" y="${paddingTop + chartHeight + 16}" fill="var(--text-light)" font-size="9" text-anchor="middle" transform="rotate(-30, ${x + barWidth/2}, ${paddingTop + chartHeight + 16})">${label}</text>
+      <text x="${x + barWidth/2}" y="${paddingTop + chartHeight + 16}" fill="var(--text-light)" font-size="9" text-anchor="middle" transform="rotate(-30, ${x + barWidth/2}, ${paddingTop + chartHeight + 16})">${esc(label)}</text>
     `;
     
     if (item.total_cost > 0) {
@@ -2635,7 +2674,7 @@ async function refreshAlertsBell() {
                 </div>
                 <p style="margin:0; font-size:12px; color:var(--text-main); font-weight:500; line-height:1.4;">${esc(a.message)}</p>
               </div>
-              <button class="btn-primary btn-bell-ack-alert" data-id="${a.alert_id}" style="padding:3px 6px; font-size:10px; flex-shrink:0;">Ack</button>
+              <button class="btn-primary btn-bell-ack-alert" data-id="${esc(a.alert_id)}" style="padding:3px 6px; font-size:10px; flex-shrink:0;">Ack</button>
             </div>
           `;
         }).join('');
@@ -2645,7 +2684,10 @@ async function refreshAlertsBell() {
             e.stopPropagation();
             const id = btn.dataset.id;
             try {
-              const res = await fetch(`/api/budgets/alerts/${id}/acknowledge`, { method: 'POST' });
+              const res = await fetch(`/api/budgets/alerts/${id}/acknowledge`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' }
+          });
               if (!res.ok) throw new Error(await res.text());
               await refreshAlertsBell();
               const activeSubtab = document.querySelector('.settings-tab.active');

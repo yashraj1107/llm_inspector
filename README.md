@@ -45,7 +45,7 @@ response = client.chat.completions.create(
 - **AWS Bedrock Interception**: Dedicated client wrapping utility `wrap_bedrock(client)` to hook converse calls on dynamic boto3 BedrockRuntime instances.
 - **Custom Provider Detection**: Automatically detects specific providers (`groq`, `mistral`, `perplexity`, `together`, `openrouter`, `fireworks`, `ollama`, `azure_openai`) based on SDK `base_url` patterns.
 - **Plain-Text Prompt Management**: Register named, versioned prompt texts, retrieve them, and automatically tag subsequent LLM calls with their ID and version in a one-shot context.
-- **Span Context & Nesting**: Build hierarchy chains manually using the `llm_inspector.span()` context manager/decorator (supports both synchronous and asynchronous contexts) to group multiple LLM calls under a parent span.
+- **Span Context & Nesting**: Build hierarchy chains manually using the `llm_inspector.span()` context manager/decorator (supports both synchronous and asynchronous contexts, including `asyncio.gather` and `asyncio.create_task`) to group multiple LLM calls under a parent span. Note: Python `contextvars` do **not** propagate across thread boundaries (`threading.Thread`, `ThreadPoolExecutor.submit`, `loop.run_in_executor`) by default; use `llm_inspector.copy_context(fn)` or `llm_inspector.ContextThreadPoolExecutor` when offloading work to threads.
 - **Auto-Linking**: Patched SDK calls made inside a `span()` block automatically resolve and link their `parent_trace_id` and `root_trace_id` without any extra developer code.
 - **Tool Call Capture**: Parses and stores structured tool/function call definitions and outputs in a dedicated searchable column.
 - **Streaming Time-to-First-Token (TTFT)**: Purely observational capture of token arrival latency (TTFT) for streaming OpenAI/DeepSeek completions.
@@ -91,8 +91,23 @@ llm_inspector.auto()
 ## Dashboard
 
 ```bash
-llm-inspector ui        # opens http://localhost:8765
+llm-inspector ui        # opens http://127.0.0.1:8765
 ```
+
+To bind to a non-loopback interface, a token is required:
+
+```bash
+llm-inspector ui --host 0.0.0.0 --generate-token
+```
+
+## Security & privacy
+
+- **Local capture vs. outbound actions**: Trace capture and SQLite storage run locally with zero telemetry. However, interactive features (**Prompt Replay**, **Side-by-Side Compare**, **LLM-as-a-Judge evaluations**, and configured **Budget / Anomaly webhooks**) intentionally send data outbound using your configured API keys or webhook URLs.
+- **Loopback by default**: `llm-inspector ui` binds to `127.0.0.1` by default, validates `Host` and same-origin headers, requires `Content-Type: application/json` on mutations, and enforces bearer/session token auth (`--token`, `--generate-token`, or `LLM_INSPECTOR_TOKEN`) whenever bound to a non-loopback `--host`.
+- **Best-effort redaction**: Known API key prefixes, auth headers, and JWTs are redacted in the caller thread before queueing, though regex redaction is defense-in-depth rather than a strict DLP guarantee.
+- **Database permissions**: On POSIX systems, `llm_inspector_data/` is restricted to `0700` and `traces.db` to `0600`. Traces are stored unencrypted on disk.
+
+See [SECURITY.md](SECURITY.md) for vulnerability reporting and the full threat model.
 
 ## CLI Commands
 
@@ -104,6 +119,8 @@ llm-inspector ui        # opens http://localhost:8765
 | `llm-inspector clear` | Delete all traces from the local database |
 
 ## Provider Support
+
+See [docs/SUPPORT_MATRIX.md](docs/SUPPORT_MATRIX.md) for the tested sync, async, streaming, tool-call, and error-capture matrix across every provider.
 
 | Provider | Status |
 |---|---|

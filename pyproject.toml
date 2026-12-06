@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "llm-inspector"
-version = "0.4.0"
+version = "0.4.1"
 description = "Local-first capture, inspection, and replay for LLM API calls — Chrome DevTools for AI calls."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -28,8 +28,31 @@ dependencies = [
 [project.optional-dependencies]
 openai = ["openai>=1.0"]
 anthropic = ["anthropic>=0.30"]
+cohere = ["cohere>=5.8.0"]
 gemini = ["google-genai>=0.1"]
-all = ["openai>=1.0", "anthropic>=0.30", "google-genai>=0.1"]
+bedrock = ["boto3>=1.34.116"]
+all = [
+  "openai>=1.0",
+  "anthropic>=0.30",
+  "cohere>=5.8.0",
+  "google-genai>=0.1",
+  "boto3>=1.34.116",
+]
+dev = [
+  "pytest>=8.0",
+  "httpx>=0.27",
+  "pytest-asyncio>=0.23",
+  "build>=1.0",
+  "twine>=5.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+markers = [
+  "live: tests that call real external LLM APIs and require API keys (opt in with: pytest -m live)",
+]
 
 [tool.setuptools.packages.find]
 where = ["."]

@@ -1,41 +1,56 @@
-"""
-test_inject.py - Manually inserts a synthetic trace into traces.db for diff testing.
+"""Idempotent test injecting synthetic traces into the isolated DB."""
 
-Run from the repo root:
-    python tests/test_inject.py
-"""
-import sqlite3
-import uuid
-import time
 import json
-from pathlib import Path
+import time
 
-# Resolve DB path relative to repo root (parent of tests/ directory)
-REPO_ROOT = Path(__file__).parent.parent
-DB_PATH = REPO_ROOT / 'llm_inspector_data' / 'traces.db'
+from llm_inspector.storage import get_connection
 
-conn = sqlite3.connect(str(DB_PATH))
-trace_id = "france-germany-test"
-req = {
-    "model": "deepseek-chat",
-    "messages": [
-        {"role": "system", "content": "You are a concise assistant."},
-        {"role": "user", "content": "What is the capital of France?"}
-    ]
-}
-resp = {"content": "The capital of France is Paris."}
 
-try:
-    conn.execute('''
-    INSERT INTO traces (id, timestamp, provider, model, request_json, response_json, latency_ms, prompt_tokens, completion_tokens, status, error_message, user_id)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    ''', (
-        trace_id, int(time.time()), 'openai', 'deepseek-chat', json.dumps(req), json.dumps(resp),
-        1000, 10, 10, 'ok', None, None
-    ))
-    conn.commit()
-    print(f"PASS: Injected trace '{trace_id}' into {DB_PATH}")
-except Exception as e:
-    print(f"FAIL: Failed to inject trace - {e}")
-finally:
-    conn.close()
+def test_inject_trace_idempotent():
+    trace_id = "france-germany-test"
+    req = {
+        "model": "deepseek-chat",
+        "messages": [
+            {"role": "system", "content": "You are a concise assistant."},
+            {"role": "user", "content": "What is the capital of France?"},
+        ],
+    }
+    resp = {"content": "The capital of France is Paris."}
+
+    conn = get_connection()
+    try:
+        for _ in range(2):
+            with conn:
+                conn.execute(
+                    """
+                    INSERT OR REPLACE INTO traces (
+                        id, timestamp, provider, model, request_json, response_json,
+                        latency_ms, prompt_tokens, completion_tokens, status,
+                        error_message, user_id
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        trace_id,
+                        int(time.time()),
+                        "openai",
+                        "deepseek-chat",
+                        json.dumps(req),
+                        json.dumps(resp),
+                        1000,
+                        10,
+                        10,
+                        "ok",
+                        None,
+                        None,
+                    ),
+                )
+
+        rows = conn.execute(
+            "SELECT id, provider, model, status FROM traces WHERE id = ?",
+            (trace_id,),
+        ).fetchall()
+    finally:
+        conn.close()
+
+    assert len(rows) == 1
+    assert rows[0][1:] == ("openai", "deepseek-chat", "ok")

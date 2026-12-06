@@ -39,8 +39,8 @@ function renderSidebar() {
     Array.from(window._currentFailuresMap.entries()).forEach(([ftype, count]) => {
       failureHtml += `
         <label class="filter-label" style="height:24px;">
-          <input type="checkbox" class="filter-checkbox" ${_filters.failureTypes.has(ftype) ? 'checked' : ''} onchange="toggleFailureType('${ftype}', this.checked)">
-          <span class="filter-text" style="font-size:11px; color:var(--text-medium);">${ftype}</span>
+          <input type="checkbox" class="filter-checkbox sidebar-filter-cb" data-filter-kind="failure" data-filter-val="${esc(ftype)}" ${_filters.failureTypes.has(ftype) ? 'checked' : ''}>
+          <span class="filter-text" style="font-size:11px; color:var(--text-medium);">${esc(ftype)}</span>
           <span class="filter-count plain">${count}</span>
         </label>
       `;
@@ -50,17 +50,17 @@ function renderSidebar() {
 
   els.filterStatus.innerHTML = `
     <label class="filter-label">
-      <input type="checkbox" class="filter-checkbox" ${allStatusChecked ? 'checked' : ''} onchange="toggleAllStatus(this.checked)">
+      <input type="checkbox" class="filter-checkbox sidebar-filter-cb" data-filter-kind="all_status" ${allStatusChecked ? 'checked' : ''}>
       <span class="filter-text">All</span>
       <span class="filter-count">${_traces.length}</span>
     </label>
     <label class="filter-label">
-      <input type="checkbox" class="filter-checkbox" ${_filters.status.ok ? 'checked' : ''} onchange="toggleStatus('ok', this.checked)">
+      <input type="checkbox" class="filter-checkbox sidebar-filter-cb" data-filter-kind="status" data-filter-val="ok" ${_filters.status.ok ? 'checked' : ''}>
       <span class="filter-text"><span class="status-dot ok"></span> Succeeded</span>
       <span class="filter-count">${okCount}</span>
     </label>
     <label class="filter-label">
-      <input type="checkbox" class="filter-checkbox" ${_filters.status.fail ? 'checked' : ''} onchange="toggleStatus('fail', this.checked)">
+      <input type="checkbox" class="filter-checkbox sidebar-filter-cb" data-filter-kind="status" data-filter-val="fail" ${_filters.status.fail ? 'checked' : ''}>
       <span class="filter-text"><span class="status-dot error"></span> Failed</span>
       <span class="filter-count">${failCount}</span>
     </label>
@@ -68,22 +68,25 @@ function renderSidebar() {
   `;
 
   // Provider
-  els.filterProvider.innerHTML = Array.from(_availableProviders.entries()).map(([p, count]) => `
-    <label class="filter-label">
-      <input type="checkbox" class="filter-checkbox" ${_filters.providers.has(p) ? 'checked' : ''} onchange="toggleProvider('${p}', this.checked)">
-      <span class="prov-bar ${p}"></span>
-      <span class="filter-text">${p}</span>
-      <span class="filter-count">${count}</span>
-    </label>
-  `).join('');
+  els.filterProvider.innerHTML = Array.from(_availableProviders.entries()).map(([p, count]) => {
+    const safeProvClass = String(p).replace(/[^a-zA-Z0-9_-]/g, '');
+    return `
+      <label class="filter-label">
+        <input type="checkbox" class="filter-checkbox sidebar-filter-cb" data-filter-kind="provider" data-filter-val="${esc(p)}" ${_filters.providers.has(p) ? 'checked' : ''}>
+        <span class="prov-bar ${safeProvClass}"></span>
+        <span class="filter-text">${esc(p)}</span>
+        <span class="filter-count">${count}</span>
+      </label>
+    `;
+  }).join('');
 
   // Model
   els.filterModel.innerHTML = Array.from(_availableModels.entries())
     .sort((a, b) => b[1] - a[1])
     .map(([m, count]) => `
     <label class="filter-label model-label">
-      <input type="checkbox" class="filter-checkbox" ${_filters.models.has(m) ? 'checked' : ''} onchange="toggleModel('${m}', this.checked)">
-      <span class="filter-text-mono">${m}</span>
+      <input type="checkbox" class="filter-checkbox sidebar-filter-cb" data-filter-kind="model" data-filter-val="${esc(m)}" ${_filters.models.has(m) ? 'checked' : ''}>
+      <span class="filter-text-mono">${esc(m)}</span>
       <span class="filter-count plain">${count}</span>
     </label>
   `).join('');
@@ -93,11 +96,29 @@ function renderSidebar() {
     .sort((a, b) => b[1] - a[1])
     .map(([t, count]) => `
     <label class="filter-label model-label">
-      <input type="checkbox" class="filter-checkbox" ${_filters.tags.has(t) ? 'checked' : ''} onchange="toggleTag('${t}', this.checked)">
-      <span class="filter-text">${t}</span>
+      <input type="checkbox" class="filter-checkbox sidebar-filter-cb" data-filter-kind="tag" data-filter-val="${esc(t)}" ${_filters.tags.has(t) ? 'checked' : ''}>
+      <span class="filter-text">${esc(t)}</span>
       <span class="filter-count plain">${count}</span>
     </label>
   `).join('');
+
+  // Wire checkbox listeners without inline onchange handlers
+  [els.filterStatus, els.filterProvider, els.filterModel, els.filterTags].forEach(container => {
+    if (!container) return;
+    Array.from(container.querySelectorAll('.sidebar-filter-cb')).forEach(cb => {
+      cb.addEventListener('change', (e) => {
+        const kind = cb.dataset.filterKind;
+        const val = cb.dataset.filterVal;
+        const checked = e.target.checked;
+        if (kind === 'all_status') toggleAllStatus(checked);
+        else if (kind === 'status') toggleStatus(val, checked);
+        else if (kind === 'failure') toggleFailureType(val, checked);
+        else if (kind === 'provider') toggleProvider(val, checked);
+        else if (kind === 'model') toggleModel(val, checked);
+        else if (kind === 'tag') toggleTag(val, checked);
+      });
+    });
+  });
 
   // Time Range highlight
   Array.from(els.filterTime.children).forEach(c => {

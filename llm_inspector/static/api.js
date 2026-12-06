@@ -44,7 +44,10 @@ async function apiFetchCostStats() {
 }
 
 async function apiPinTrace(id) {
-  return fetch(`/api/traces/${encodeURIComponent(id)}/pin`, { method: 'POST' });
+  return fetch(`/api/traces/${encodeURIComponent(id)}/pin`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' }
+  });
 }
 
 async function apiSaveTags(id, tagsStr) {

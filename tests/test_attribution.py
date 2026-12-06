@@ -10,9 +10,7 @@ from llm_inspector.attribution import (
     get_cost_by_user, get_cost_by_tag, get_cost_by_provider, get_cost_timeline
 )
 
-llm_inspector.auto()
-
-def test_attribution_pipeline():
+def test_attribution_pipeline(auto_inspector):
     conn = get_connection()
     
     # 0. Set up model pricing
@@ -120,7 +118,7 @@ def test_attribution_pipeline():
 
         # 5. Tests REST endpoints via FastAPI TestClient
         print("\n[5] Verifying REST API endpoints via TestClient...")
-        client = TestClient(app)
+        client = TestClient(app, base_url="http://localhost")
         
         resp_users = client.get("/api/attribution/users?period=all_time")
         assert resp_users.status_code == 200

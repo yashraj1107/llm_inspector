@@ -1,3 +1,4 @@
+import concurrent.futures
 import contextvars
 import uuid
 import time
@@ -92,3 +93,31 @@ def get_current_span_id():
 def get_current_root_id():
     stack = _current_span_stack.get()
     return stack[0].span_id if stack else None
+
+
+def copy_context(func=None):
+    """
+    Capture the current contextvars (including the active span stack).
+
+    - When called with *func*, returns a wrapper that executes *func* inside the
+      captured context (for use with ``ThreadPoolExecutor.submit``,
+      ``loop.run_in_executor``, or ``threading.Thread``).
+    - When called with no arguments, returns ``contextvars.copy_context()``.
+    """
+    ctx = contextvars.copy_context()
+    if func is None:
+        return ctx
+
+    @functools.wraps(func)
+    def _wrapped(*args, **kwargs):
+        return ctx.run(func, *args, **kwargs)
+
+    return _wrapped
+
+
+class ContextThreadPoolExecutor(concurrent.futures.ThreadPoolExecutor):
+    """ThreadPoolExecutor that propagates the caller's span context to worker threads."""
+
+    def submit(self, fn, /, *args, **kwargs):
+        ctx = contextvars.copy_context()
+        return super().submit(ctx.run, fn, *args, **kwargs)

@@ -111,7 +111,7 @@ async function loadDiffHistory(trace) {
             const timeStr = new Date(h.timestamp).toLocaleString();
             return `
               <label style="display:flex; align-items:center; gap:8px; cursor:${isDisabled ? 'not-allowed' : 'pointer'}; opacity:${isDisabled ? 0.5 : 1};">
-                <input type="checkbox" class="diff-version-cb" value="${h.id}" ${isChecked ? 'checked' : ''} ${isDisabled ? 'disabled' : ''}>
+                <input type="checkbox" class="diff-version-cb" value="${esc(h.id)}" ${isChecked ? 'checked' : ''} ${isDisabled ? 'disabled' : ''}>
                 <span style="font-family:var(--font-mono); font-size:12px;">${esc(h.model)}</span>
                 <span style="color:var(--text-light); font-size:11px;">${timeStr}</span>
                 ${h.status !== 'ok' && h.status !== 'succeeded' ? '<span style="color:var(--accent-red); font-size:11px;">(Failed)</span>' : ''}

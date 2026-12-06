@@ -1,5 +1,6 @@
 import time
 import datetime
+from llm_inspector._time import utcnow_naive
 from llm_inspector.storage import get_connection
 
 def get_retention_days() -> int:
@@ -32,8 +33,7 @@ def set_retention_days(days: int) -> None:
     if days < 0:
         raise ValueError("Retention days must be non-negative (>= 0)")
         
-    import datetime
-    now_iso = datetime.datetime.utcnow().isoformat()
+    now_iso = utcnow_naive().isoformat()
     
     conn = get_connection()
     try:
@@ -133,7 +133,7 @@ def run_retention_check() -> dict:
         if row:
             try:
                 last_purge = datetime.datetime.fromisoformat(row[0])
-                if datetime.datetime.utcnow() - last_purge < datetime.timedelta(hours=1):
+                if utcnow_naive() - last_purge < datetime.timedelta(hours=1):
                     return {"skipped": True}
             except Exception:
                 pass
@@ -141,7 +141,7 @@ def run_retention_check() -> dict:
         # Run retention check & save time
         res = purge_old_traces(dry_run=False)
         
-        now_iso = datetime.datetime.utcnow().isoformat()
+        now_iso = utcnow_naive().isoformat()
         with conn:
             conn.execute(
                 "INSERT OR REPLACE INTO settings (key, value, updated_at) "

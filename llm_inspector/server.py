@@ -12,14 +12,17 @@ connection logic is duplicated here.
 """
 
 import datetime
+import hashlib
+import hmac
 import json
 import os
 import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
+from urllib.parse import urlparse
 
-from fastapi import FastAPI, HTTPException, Query
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -30,6 +33,7 @@ except ImportError:
     pass
 
 import llm_inspector
+from llm_inspector._time import utcnow_naive
 from llm_inspector.storage import get_connection
 from llm_inspector.pricing import PRICING
 
@@ -43,7 +47,7 @@ llm_inspector.auto()
 app = FastAPI(
     title="llm_inspector",
     description="Local observability dashboard for LLM traces.",
-    version="0.3.0",
+    version="0.4.1",
     docs_url="/api/docs",
     redoc_url=None,
 )
@@ -52,6 +56,203 @@ _STATIC_DIR = Path(__file__).parent / "static"
 
 # Mount static assets at /static (CSS, JS, etc.)
 app.mount("/static", StaticFiles(directory=str(_STATIC_DIR)), name="static")
+
+_DEFAULT_ALLOWED_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
+_STATE_CHANGING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
+_AUTH_COOKIE_NAME = "llm_inspector_session"
+_PUBLIC_AUTH_PATHS = frozenset({"/auth/login", "/static/login.js", "/static/login.css"})
+
+_LOGIN_HTML = """<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>llm_inspector — Sign In</title>
+  <link rel="stylesheet" href="/static/login.css">
+</head>
+<body>
+  <div class="login-card">
+    <h1>llm_inspector</h1>
+    <p>Enter your authentication token to access the dashboard.</p>
+    <form id="login-form">
+      <input id="token-input" type="password" placeholder="Authentication token" autocomplete="current-password" required>
+      <div id="login-error" class="login-error"></div>
+      <button type="submit">Sign In</button>
+    </form>
+  </div>
+  <script src="/static/login.js"></script>
+</body>
+</html>
+"""
+
+
+def _expected_session_cookie(token: str) -> str:
+    return hmac.new(token.encode("utf-8"), b"llm_inspector_session", hashlib.sha256).hexdigest()
+
+
+def _is_authenticated(request: Request, expected_token: str) -> bool:
+    auth_header = request.headers.get("authorization", "")
+    if auth_header.lower().startswith("bearer "):
+        provided = auth_header[7:].strip()
+        if provided and hmac.compare_digest(provided.encode("utf-8"), expected_token.encode("utf-8")):
+            return True
+
+    cookie_val = request.cookies.get(_AUTH_COOKIE_NAME, "")
+    if cookie_val:
+        expected_cookie = _expected_session_cookie(expected_token)
+        if hmac.compare_digest(cookie_val.encode("utf-8"), expected_cookie.encode("utf-8")):
+            return True
+
+    return False
+
+
+def _set_auth_cookie(response, token: str, request: Request) -> None:
+    is_https = (
+        request.url.scheme == "https"
+        or request.headers.get("x-forwarded-proto", "").lower() == "https"
+    )
+    response.set_cookie(
+        key=_AUTH_COOKIE_NAME,
+        value=_expected_session_cookie(token),
+        httponly=True,
+        samesite="strict",
+        secure=is_https,
+        path="/",
+    )
+
+
+def _parse_host_header(host_header: str) -> str | None:
+    """Return lowercased hostname (without port or IPv6 brackets), or None if malformed."""
+    if not host_header:
+        return None
+    h = host_header.strip().lower()
+    if not h or any(c.isspace() for c in h):
+        return None
+    if h.startswith("["):
+        end = h.find("]")
+        if end == -1:
+            return None
+        hostname = h[1:end]
+        rest = h[end + 1:]
+        if rest and (not rest.startswith(":") or not rest[1:].isdigit()):
+            return None
+        return hostname or None
+    if ":" in h:
+        hostname, port = h.rsplit(":", 1)
+        if not port.isdigit():
+            return None
+        return hostname or None
+    return h
+
+
+def _get_allowed_hosts() -> set[str]:
+    allowed = set(_DEFAULT_ALLOWED_HOSTS)
+    configured_host = os.environ.get("LLM_INSPECTOR_HOST", "").strip()
+    if configured_host and configured_host not in ("0.0.0.0", "::"):
+        parsed = _parse_host_header(configured_host)
+        if parsed:
+            allowed.add(parsed)
+    extra = os.environ.get("LLM_INSPECTOR_ALLOWED_HOSTS", "")
+    for item in extra.split(","):
+        item = item.strip()
+        if not item or item == "*":
+            continue
+        parsed = _parse_host_header(item)
+        if parsed:
+            allowed.add(parsed)
+    return allowed
+
+
+_CSP_POLICY = (
+    "default-src 'self'; "
+    "script-src 'self'; "
+    "style-src 'self' 'unsafe-inline'; "
+    "img-src 'self' data:; "
+    "object-src 'none'; "
+    "base-uri 'self'; "
+    "frame-ancestors 'none'"
+)
+
+
+def _apply_security_headers(response):
+    response.headers["Content-Security-Policy"] = _CSP_POLICY
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    return response
+
+
+@app.middleware("http")
+async def security_middleware(request: Request, call_next):
+    # 1. Host header validation (DNS rebinding protection)
+    raw_host = request.headers.get("host", "")
+    hostname = _parse_host_header(raw_host)
+    if not hostname or hostname not in _get_allowed_hosts():
+        return _apply_security_headers(
+            JSONResponse({"detail": "Forbidden: invalid Host header"}, status_code=403)
+        )
+
+    # 2. CSRF protection on state-changing requests
+    if request.method.upper() in _STATE_CHANGING_METHODS:
+        origin = request.headers.get("origin")
+        if origin is not None:
+            parsed_origin = urlparse(origin)
+            if (
+                parsed_origin.scheme not in ("http", "https")
+                or not parsed_origin.netloc
+                or parsed_origin.netloc.lower() != raw_host.strip().lower()
+            ):
+                return _apply_security_headers(
+                    JSONResponse(
+                        {"detail": "Forbidden: cross-origin request rejected"},
+                        status_code=403,
+                    )
+                )
+
+        content_type = request.headers.get("content-type", "")
+        media_type = content_type.split(";", 1)[0].strip().lower()
+        if media_type != "application/json":
+            return _apply_security_headers(
+                JSONResponse(
+                    {"detail": "Unsupported Media Type: Content-Type must be application/json"},
+                    status_code=415,
+                )
+            )
+
+    # 3. Token authentication when LLM_INSPECTOR_TOKEN is configured
+    expected_token = os.environ.get("LLM_INSPECTOR_TOKEN", "").strip()
+    if expected_token and request.url.path not in _PUBLIC_AUTH_PATHS:
+        if (
+            request.method == "GET"
+            and "token" in request.query_params
+            and not request.url.path.startswith("/api")
+        ):
+            query_token = request.query_params.get("token", "")
+            if query_token and hmac.compare_digest(
+                query_token.encode("utf-8"), expected_token.encode("utf-8")
+            ):
+                redirect_resp = RedirectResponse(url=request.url.path or "/", status_code=302)
+                _set_auth_cookie(redirect_resp, expected_token, request)
+                return _apply_security_headers(redirect_resp)
+
+        if not _is_authenticated(request, expected_token):
+            accept = request.headers.get("accept", "")
+            if (
+                not request.url.path.startswith("/api")
+                and request.url.path != "/openapi.json"
+                and not request.url.path.startswith("/static")
+                and "text/html" in accept
+            ):
+                return _apply_security_headers(HTMLResponse(_LOGIN_HTML, status_code=401))
+            return _apply_security_headers(
+                JSONResponse(
+                    {"detail": "Unauthorized"},
+                    status_code=401,
+                    headers={"WWW-Authenticate": "Bearer"},
+                )
+            )
+
+    response = await call_next(request)
+    return _apply_security_headers(response)
 
 
 # ---------------------------------------------------------------------------
@@ -538,6 +739,29 @@ def api_get_attribution_timeline(period: str = Query(default="week"), granularit
     from llm_inspector.attribution import get_cost_timeline
     return get_cost_timeline(period=period, granularity=granularity)
 
+class LoginRequest(BaseModel):
+    token: str
+
+
+@app.get("/auth/login", include_in_schema=False)
+def get_login_page():
+    return HTMLResponse(_LOGIN_HTML)
+
+
+@app.post("/auth/login", include_in_schema=False)
+def post_login(req: LoginRequest, request: Request):
+    expected_token = os.environ.get("LLM_INSPECTOR_TOKEN", "").strip()
+    if not expected_token:
+        return JSONResponse({"ok": True})
+    if not req.token or not hmac.compare_digest(
+        req.token.encode("utf-8"), expected_token.encode("utf-8")
+    ):
+        return JSONResponse({"detail": "Invalid token"}, status_code=401)
+    resp = JSONResponse({"ok": True})
+    _set_auth_cookie(resp, expected_token, request)
+    return resp
+
+
 @app.get("/", include_in_schema=False)
 def serve_index() -> FileResponse:
     """Serve the dashboard SPA."""
@@ -979,30 +1203,50 @@ def compare_models(trace_id: str, req: CompareRequest):
 
 @app.get("/api/stats/cost")
 def get_cost_stats():
-    conn = _get_conn()
-    try:
-        rows = conn.execute("SELECT model, prompt_tokens, completion_tokens, timestamp FROM traces").fetchall()
-        pricing_map = _get_pricing_map(conn)
-    finally:
-        conn.close()
-        
     now = time.time()
     day_sec = 24 * 3600
     week_sec = 7 * day_sec
-    
+    day_cutoff = now - day_sec
+    week_cutoff = now - week_sec
+
+    conn = _get_conn()
+    try:
+        rows = conn.execute(
+            """
+            SELECT
+                model,
+                SUM(prompt_tokens) AS all_prompt_tokens,
+                SUM(completion_tokens) AS all_completion_tokens,
+                SUM(CASE WHEN timestamp >= ? THEN prompt_tokens ELSE 0 END) AS week_prompt_tokens,
+                SUM(CASE WHEN timestamp >= ? THEN completion_tokens ELSE 0 END) AS week_completion_tokens,
+                SUM(CASE WHEN timestamp >= ? THEN prompt_tokens ELSE 0 END) AS today_prompt_tokens,
+                SUM(CASE WHEN timestamp >= ? THEN completion_tokens ELSE 0 END) AS today_completion_tokens
+            FROM traces
+            WHERE prompt_tokens IS NOT NULL AND completion_tokens IS NOT NULL
+            GROUP BY model
+            """,
+            (week_cutoff, week_cutoff, day_cutoff, day_cutoff),
+        ).fetchall()
+        pricing_map = _get_pricing_map(conn)
+    finally:
+        conn.close()
+
     cost_today = 0.0
     cost_week = 0.0
     cost_all = 0.0
-    
+
     for row in rows:
-        c = _compute_cost(row["model"], row["prompt_tokens"], row["completion_tokens"], pricing_map)
-        if c is not None:
-            cost_all += c
-            if now - row["timestamp"] <= week_sec:
-                cost_week += c
-            if now - row["timestamp"] <= day_sec:
-                cost_today += c
-                
+        model = row["model"]
+        c_all = _compute_cost(model, row["all_prompt_tokens"], row["all_completion_tokens"], pricing_map)
+        if c_all is not None:
+            cost_all += c_all
+        c_week = _compute_cost(model, row["week_prompt_tokens"], row["week_completion_tokens"], pricing_map)
+        if c_week is not None:
+            cost_week += c_week
+        c_today = _compute_cost(model, row["today_prompt_tokens"], row["today_completion_tokens"], pricing_map)
+        if c_today is not None:
+            cost_today += c_today
+
     return {
         "today": round(cost_today, 6),
         "week":  round(cost_week,  6),
@@ -1018,8 +1262,7 @@ def get_pricing():
     conn = _get_conn()
     try:
         rows = conn.execute("SELECT * FROM model_pricing ORDER BY provider, model").fetchall()
-        import datetime
-        now = datetime.datetime.utcnow()
+        now = utcnow_naive()
         results = []
         for r in rows:
             lv = r["last_verified"]
@@ -1046,8 +1289,7 @@ def get_pricing():
 def update_pricing(model: str, req: PricingUpdate):
     conn = _get_conn()
     try:
-        import datetime
-        now_iso = datetime.datetime.utcnow().isoformat()
+        now_iso = utcnow_naive().isoformat()
         res = conn.execute(
             "UPDATE model_pricing SET prompt_price_per_1k=?, completion_price_per_1k=?, last_verified=? WHERE model=?",
             (req.prompt_price_per_1k, req.completion_price_per_1k, now_iso, model)
@@ -1068,8 +1310,7 @@ def get_stale_pricing():
         
         # Get all pricing info
         rows = conn.execute("SELECT model, last_verified FROM model_pricing").fetchall()
-        import datetime
-        now = datetime.datetime.utcnow()
+        now = utcnow_naive()
         stale_models = []
         
         for r in rows:

@@ -8,7 +8,6 @@ from llm_inspector.config import configure, should_capture, get
 from llm_inspector.storage import get_connection
 
 load_dotenv()
-llm_inspector.auto()
 
 def get_trace_count() -> int:
     conn = get_connection()
@@ -18,7 +17,7 @@ def get_trace_count() -> int:
     finally:
         conn.close()
 
-def test_sampling_pipeline():
+def test_sampling_pipeline(auto_inspector):
     print("\n--- STARTING CONFIGURABLE CAPTURE SAMPLING VERIFICATION ---")
 
     # 1. Tests should_capture() with sample_rate=1.0:

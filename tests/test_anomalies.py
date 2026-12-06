@@ -11,15 +11,15 @@ from llm_inspector.anomalies import (
 )
 from llm_inspector.budgets import get_alert_log
 
-llm_inspector.auto()
 
-def test_anomalies_pipeline():
+def test_anomalies_pipeline(auto_inspector):
     conn = get_connection()
     now = time.time()
     
     # 0. Insert mock traces for error rate test:
     # 10 traces within last hour: 3 error, 7 ok
     err_trace_ids = []
+    lat_trace_ids = []
     for i in range(10):
         t_id = f"trace-anom-err-{i}-" + str(uuid.uuid4())
         err_trace_ids.append(t_id)
@@ -28,7 +28,7 @@ def test_anomalies_pipeline():
             conn.execute(
                 "INSERT INTO traces (id, timestamp, provider, model, request_json, response_json, latency_ms, status) "
                 "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                (t_id, now - 600, "openai", "gpt-4o", "{}", "{}", 100, status)
+                (t_id, now - 600, "openai", "gpt-4o", "{}", "{}", None, status)
             )
             
     print("\n--- STARTING ANOMALY DETECTION VERIFICATION ---")
@@ -55,7 +55,6 @@ def test_anomalies_pipeline():
         # 3. Tests check_latency_anomaly() with MOCK data:
         # Insert 10 traces in baseline window (30h ago) with latency 200
         # Insert 10 traces in current window (5h ago) with latency 600
-        lat_trace_ids = []
         for i in range(10):
             t_id_base = f"trace-anom-lat-base-{i}-" + str(uuid.uuid4())
             lat_trace_ids.append(t_id_base)
@@ -115,7 +114,7 @@ def test_anomalies_pipeline():
 
         # 6. Tests the REST endpoint via FastAPI TestClient
         print("\n[6] Verifying REST API endpoints via TestClient...")
-        client = TestClient(app)
+        client = TestClient(app, base_url="http://localhost")
         
         resp_check = client.get("/api/anomalies/check")
         print(f"    GET /api/anomalies/check status: {resp_check.status_code}")
@@ -135,8 +134,9 @@ def test_anomalies_pipeline():
         # Cleanup mock traces and alert logs
         with conn:
             all_mock_ids = err_trace_ids + lat_trace_ids
-            placeholders = ",".join("?" for _ in all_mock_ids)
-            conn.execute(f"DELETE FROM traces WHERE id IN ({placeholders})", all_mock_ids)
+            if all_mock_ids:
+                placeholders = ",".join("?" for _ in all_mock_ids)
+                conn.execute(f"DELETE FROM traces WHERE id IN ({placeholders})", all_mock_ids)
             conn.execute("DELETE FROM alert_log")
         conn.close()
 
