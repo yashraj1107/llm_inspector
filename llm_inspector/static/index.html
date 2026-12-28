@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <title>llm_inspector</title>
+  <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/static/style.css">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
 </head>
@@ -60,14 +61,14 @@
       </div>
     </header>
 
-    <div id="stale-pricing-banner" class="banner" style="display:none; background:var(--accent-orange); color:#000; padding:10px 16px; font-size:13px; text-align:center; font-weight:600; display:flex; justify-content:center; align-items:center; gap:12px;">
-      <span id="stale-pricing-text">Pricing for N model(s) hasn't been verified in over a week.</span>
+    <div id="stale-pricing-banner" class="banner" style="display:none; background:var(--accent-orange); color:#000; padding:10px 16px; font-size:13px; text-align:center; font-weight:600; justify-content:center; align-items:center; gap:12px;">
+      <span id="stale-pricing-text">Pricing needs review.</span>
       <button id="btn-stale-review" style="background:rgba(0,0,0,0.1); border:none; border-radius:4px; padding:4px 10px; cursor:pointer; font-weight:bold; color:#000;">Review in Settings</button>
       <button id="btn-stale-dismiss" style="background:none; border:none; cursor:pointer; font-size:16px; color:rgba(0,0,0,0.6); padding:0 4px; margin-left:auto;">&times;</button>
     </div>
 
-    <div id="budget-warning-banner" class="banner" style="display:none; background:var(--accent-red); color:#fff; padding:10px 16px; font-size:13px; text-align:center; font-weight:600; display:flex; justify-content:center; align-items:center; gap:12px;">
-      <span>⚠️ <span id="budget-warning-text">N budget(s) near or over limit</span></span>
+    <div id="budget-warning-banner" class="banner" style="display:none; background:var(--accent-red); color:#fff; padding:10px 16px; font-size:13px; text-align:center; font-weight:600; justify-content:center; align-items:center; gap:12px;">
+      <span>⚠️ <span id="budget-warning-text">Budget alert triggered</span></span>
       <button id="btn-budget-review" style="background:rgba(255,255,255,0.2); border:none; border-radius:4px; padding:4px 10px; cursor:pointer; font-weight:bold; color:#fff;">Review in Settings</button>
       <button id="btn-budget-dismiss" style="background:none; border:none; cursor:pointer; font-size:16px; color:rgba(255,255,255,0.8); padding:0 4px; margin-left:auto;">&times;</button>
     </div>
@@ -376,7 +377,7 @@
                     </div>
                     <div>
                       <label style="font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--text-light); display: block; margin-bottom: 4px;">Model Override</label>
-                      <input type="text" id="input-eval-model" placeholder="e.g. gpt-4o or deepseek-chat" style="width: 100%; box-sizing: border-box; background: var(--bg-primary); color: var(--text-main); border: 1px solid var(--border-color); border-radius: 4px; padding: 6px 10px; font-size: 13px;">
+                      <input type="text" id="input-eval-model" placeholder="Enter evaluator model ID" style="width: 100%; box-sizing: border-box; background: var(--bg-primary); color: var(--text-main); border: 1px solid var(--border-color); border-radius: 4px; padding: 6px 10px; font-size: 13px;">
                     </div>
                   </div>
                   <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
@@ -442,8 +443,8 @@
           <!-- Header -->
           <div class="detail-header">
             <span class="detail-badge" id="detail-badge">Succeeded</span>
-            <span class="detail-model" id="detail-model">gpt-4o</span>
-            <span class="detail-provider" id="detail-provider">openai</span>
+            <span class="detail-model" id="detail-model">—</span>
+            <span class="detail-provider" id="detail-provider">—</span>
             <button class="pin-btn" id="btn-pin-trace" style="background:none; border:none; cursor:pointer; margin-right:12px;" title="Pin Trace">
               <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" id="pin-icon-header"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>
             </button>

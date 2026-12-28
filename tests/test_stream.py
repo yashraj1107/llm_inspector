@@ -1,36 +1,44 @@
+"""Live streaming capture test for OpenAI-compatible (DeepSeek) calls."""
+
+import json
 import os
-from dotenv import load_dotenv
-load_dotenv()
-import llm_inspector
-import openai
-import time
 import sqlite3
 
-print("Initializing patch...")
-llm_inspector.auto()
+import pytest
+from dotenv import load_dotenv
 
-client = openai.OpenAI(
-    api_key=os.getenv("DEEPSEEK_API_KEY"),
-    base_url="https://api.deepseek.com",
-)
+import llm_inspector
 
-print("\n--- Sending Streaming Request ---")
-response = client.chat.completions.create(
-    model="deepseek-chat",
-    messages=[{"role": "user", "content": "Write a 1-sentence haiku about coding."}],
-    stream=True,
-    stream_options={"include_usage": True}
-)
 
-for chunk in response:
-    if chunk.choices and chunk.choices[0].delta.content:
-         print(chunk.choices[0].delta.content, end="", flush=True)
+@pytest.mark.live
+def test_openai_streaming_live(auto_inspector):
+    openai = pytest.importorskip("openai")
+    load_dotenv()
+    api_key = os.getenv("DEEPSEEK_API_KEY", "").strip()
+    if not api_key:
+        pytest.skip("DEEPSEEK_API_KEY not set")
 
-print("\n\n--- Waiting for flush ---")
-time.sleep(2)
+    client = openai.OpenAI(api_key=api_key, base_url="https://api.deepseek.com")
+    response = client.chat.completions.create(
+        model="deepseek-chat",
+        messages=[{"role": "user", "content": "Write a 1-sentence haiku about coding."}],
+        stream=True,
+        stream_options={"include_usage": True},
+    )
 
-print("\n--- Verifying Database ---")
-conn = sqlite3.connect("llm_inspector_data/traces.db")
-row = conn.execute("SELECT model, provider, latency_ms, prompt_tokens, response_json FROM traces ORDER BY timestamp DESC LIMIT 1").fetchone()
-print(f"Model: {row[0]}, Provider: {row[1]}, Latency: {row[2]}ms, Prompt Tokens: {row[3]}")
-print(f"Response JSON: {row[4]}")
+    chunks = [chunk.choices[0].delta.content for chunk in response if chunk.choices and chunk.choices[0].delta.content]
+    assert "".join(chunks)
+
+    llm_inspector.flush(timeout=3.0)
+
+    conn = sqlite3.connect(str(llm_inspector.db_path()))
+    conn.row_factory = sqlite3.Row
+    try:
+        row = conn.execute("SELECT * FROM traces ORDER BY timestamp DESC LIMIT 1").fetchone()
+    finally:
+        conn.close()
+
+    assert row is not None
+    assert row["provider"] == "deepseek"
+    assert row["model"] == "deepseek-chat"
+    assert json.loads(row["response_json"]).get("content")

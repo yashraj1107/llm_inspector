@@ -1,6 +1,6 @@
 import uuid
-import datetime
 import sqlite3
+from llm_inspector._time import utcnow_naive
 from llm_inspector.storage import get_connection
 
 def annotate(trace_id: str, rating: int, note: str = None) -> dict:
@@ -17,7 +17,7 @@ def annotate(trace_id: str, rating: int, note: str = None) -> dict:
         raise ValueError("Annotation rating must be either 1 (thumbs up) or -1 (thumbs down)")
         
     conn = get_connection()
-    now_iso = datetime.datetime.utcnow().isoformat()
+    now_iso = utcnow_naive().isoformat()
     
     try:
         # Check if annotation exists

@@ -4,7 +4,7 @@ datasets.py — Dataset creation, addition, list, delete, and expected output ma
 
 import json
 import uuid
-import datetime
+from llm_inspector._time import utcnow_naive
 from llm_inspector.storage import get_connection
 
 def create_dataset(name: str, description: str = None) -> dict:
@@ -17,7 +17,7 @@ def create_dataset(name: str, description: str = None) -> dict:
         raise ValueError("Dataset name cannot be empty")
         
     conn = get_connection()
-    now_iso = datetime.datetime.utcnow().isoformat()
+    now_iso = utcnow_naive().isoformat()
     
     with conn:
         # Check uniqueness
@@ -42,7 +42,7 @@ def add_to_dataset(dataset_name: str, trace_ids: list) -> dict:
     Add one or more existing traces to a named dataset.
     """
     conn = get_connection()
-    now_iso = datetime.datetime.utcnow().isoformat()
+    now_iso = utcnow_naive().isoformat()
     
     # Fetch dataset_id
     dataset_row = conn.execute("SELECT id FROM datasets WHERE name = ?", (dataset_name,)).fetchone()

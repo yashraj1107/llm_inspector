@@ -4,7 +4,7 @@ prompts.py — Plain-text versioned prompt registry and retrieval capabilities.
 
 from contextvars import ContextVar
 import uuid
-import datetime
+from llm_inspector._time import utcnow_naive
 from llm_inspector.storage import get_connection
 
 _active_prompt: ContextVar = ContextVar(
@@ -20,7 +20,7 @@ def register_prompt(name: str, text: str) -> dict:
     - Never modifies existing versions — only appends new ones.
     """
     conn = get_connection()
-    now_iso = datetime.datetime.utcnow().isoformat()
+    now_iso = utcnow_naive().isoformat()
     
     with conn:
         # Check if name exists

@@ -1,8 +1,20 @@
 import uuid
 import datetime
 import calendar
+import queue
 import sqlite3
+import sys
+import threading
+from llm_inspector._time import utcnow_naive
 from llm_inspector.storage import get_connection
+
+_WEBHOOK_TIMEOUT = 5
+_WEBHOOK_QUEUE_SIZE = 256
+_WEBHOOK_WORKERS = 2
+
+_webhook_queue: queue.Queue = queue.Queue(maxsize=_WEBHOOK_QUEUE_SIZE)
+_webhook_threads: list[threading.Thread] = []
+_webhook_lock = threading.Lock()
 
 def _get_pricing_map(conn) -> dict:
     rows = conn.execute("SELECT model, prompt_price_per_1k, completion_price_per_1k FROM model_pricing").fetchall()
@@ -21,7 +33,7 @@ def _compute_cost(model: str, p_tok: int, c_tok: int, pricing_map: dict) -> floa
     return (p_tok / 1000.0 * rates["prompt"]) + (c_tok / 1000.0 * rates["completion"])
 
 def _get_period_start_ts(period: str) -> float:
-    now = datetime.datetime.utcnow()
+    now = utcnow_naive()
     if period == "day":
         start = datetime.datetime(now.year, now.month, now.day)
     elif period == "week":
@@ -48,7 +60,7 @@ def set_budget(scope_type: str,
         raise ValueError(f"Invalid period '{period}'. Must be 'day', 'week', 'month', or 'all_time'.")
         
     conn = get_connection()
-    now_iso = datetime.datetime.utcnow().isoformat()
+    now_iso = utcnow_naive().isoformat()
     
     try:
         # Check if exists
@@ -157,8 +169,9 @@ def check_budgets() -> list:
     fired_alerts = []
     
     try:
-        now_iso = datetime.datetime.utcnow().isoformat()
-        one_hour_ago = (datetime.datetime.utcnow() - datetime.timedelta(hours=1)).isoformat()
+        now = utcnow_naive()
+        now_iso = now.isoformat()
+        one_hour_ago = (now - datetime.timedelta(hours=1)).isoformat()
         
         for b in exceeded_budgets:
             b_id = b["budget_id"]
@@ -172,8 +185,8 @@ def check_budgets() -> list:
             if last_alert:
                 continue
                 
-            # Fire notification
-            _fire_notification(b, b["current_spend"])
+            # Fire notification asynchronously (never block ingestion worker)
+            _dispatch_notification(b, b["current_spend"])
             
             # Log alert
             alert_id = str(uuid.uuid4())
@@ -196,6 +209,53 @@ def check_budgets() -> list:
     finally:
         conn.close()
 
+def _webhook_worker_loop() -> None:
+    while True:
+        budget, current_spend = _webhook_queue.get()
+        try:
+            _fire_notification(budget, current_spend)
+        except Exception as exc:  # noqa: BLE001
+            print(
+                f"[llm_inspector] WARNING: webhook worker error: {exc}",
+                file=sys.stderr,
+            )
+        finally:
+            _webhook_queue.task_done()
+
+
+def _ensure_webhook_workers() -> None:
+    with _webhook_lock:
+        alive = [t for t in _webhook_threads if t.is_alive()]
+        _webhook_threads[:] = alive
+        while len(_webhook_threads) < _WEBHOOK_WORKERS:
+            t = threading.Thread(
+                target=_webhook_worker_loop,
+                name="llm_inspector_webhook",
+                daemon=True,
+            )
+            t.start()
+            _webhook_threads.append(t)
+
+
+def _dispatch_notification(budget: dict, current_spend: float) -> None:
+    """Queue a webhook/Slack notification for background delivery without blocking."""
+    if not budget.get("notify_webhook") and not budget.get("notify_slack"):
+        return
+    try:
+        _ensure_webhook_workers()
+        _webhook_queue.put_nowait((dict(budget), current_spend))
+    except queue.Full:
+        print(
+            "[llm_inspector] WARNING: webhook queue full — dropping notification.",
+            file=sys.stderr,
+        )
+    except Exception as exc:  # noqa: BLE001
+        print(
+            f"[llm_inspector] WARNING: failed to enqueue webhook notification: {exc}",
+            file=sys.stderr,
+        )
+
+
 def _fire_notification(budget: dict, current_spend: float) -> None:
     message = (
         f"[llm_inspector] Budget exceeded: "
@@ -205,7 +265,7 @@ def _fire_notification(budget: dict, current_spend: float) -> None:
         f"${budget['threshold']:.4f} limit "
         f"({budget['period']})"
     )
-    
+
     payload = {
         "text": message,
         "budget_id": budget["budget_id"],
@@ -215,10 +275,10 @@ def _fire_notification(budget: dict, current_spend: float) -> None:
         "threshold": budget["threshold"],
         "period": budget["period"],
     }
-    
+
     import urllib.request
     import json as json_lib
-    
+
     for url_key in ("notify_webhook", "notify_slack"):
         url = budget.get(url_key)
         if not url:
@@ -230,9 +290,12 @@ def _fire_notification(budget: dict, current_spend: float) -> None:
                 headers={"Content-Type": "application/json"},
                 method="POST"
             )
-            urllib.request.urlopen(req, timeout=5)
-        except Exception:
-            pass  # fail silently
+            urllib.request.urlopen(req, timeout=_WEBHOOK_TIMEOUT)
+        except Exception as exc:  # noqa: BLE001
+            print(
+                f"[llm_inspector] WARNING: webhook notification failed for {url}: {exc}",
+                file=sys.stderr,
+            )
 
 def get_alert_log(limit: int = 50) -> list:
     """

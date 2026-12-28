@@ -3,16 +3,21 @@ cli.py — CLI for llm_inspector's traces.db.
 
 Commands
 --------
-  llm-inspector list  [--limit N] [--provider NAME] [--status STATUS]
-  llm-inspector show  <id_or_prefix> | --last
-  llm-inspector clear [--status STATUS] [--before DAYS] [--yes]
+  llm-inspector list  [--db PATH] [--limit N] [--provider NAME] [--status STATUS]
+  llm-inspector show  [--db PATH] [<id_or_prefix> | --last]
+  llm-inspector clear [--db PATH] [--status STATUS] [--before DAYS] [--yes]
+  llm-inspector purge [--db PATH] [--days N] [--dry-run] [--yes]
+  llm-inspector ui    [--db PATH] [--host HOST] [--port PORT] [--token TOKEN | --generate-token] [--no-browser]
 
 Never imports queue_worker or any patches — standalone SQLite reader/writer.
 """
 
 import argparse
 import datetime
+import ipaddress
 import json
+import os
+import secrets
 import sqlite3
 import sys
 from pathlib import Path
@@ -25,15 +30,46 @@ from pathlib import Path
 _DB_PATH = Path("llm_inspector_data") / "traces.db"
 
 
-def _connect() -> sqlite3.Connection:
-    if not _DB_PATH.exists():
+def _resolve_db_path(cli_db: str | None = None) -> Path:
+    """
+    Resolve the SQLite database path at call time.
+
+    Precedence:
+    1. ``llm_inspector.configure(db_path=...)`` (when llm_inspector.config is loaded)
+    2. CLI ``--db PATH``
+    3. ``LLM_INSPECTOR_CLI_DB_PATH`` / ``LLM_INSPECTOR_DB_PATH`` env var
+    4. ``_DB_PATH`` (default: ``llm_inspector_data/traces.db``)
+    """
+    cfg_mod = sys.modules.get("llm_inspector.config")
+    if cfg_mod is not None:
+        cfg_val = cfg_mod.get("db_path")
+        if cfg_val is not None and str(cfg_val).strip():
+            return Path(str(cfg_val))
+
+    if cli_db is not None and str(cli_db).strip():
+        return Path(str(cli_db))
+
+    cli_env = os.environ.get("LLM_INSPECTOR_CLI_DB_PATH", "").strip()
+    if cli_env:
+        return Path(cli_env)
+
+    env_val = os.environ.get("LLM_INSPECTOR_DB_PATH", "").strip()
+    if env_val:
+        return Path(env_val)
+
+    return _DB_PATH
+
+
+def _connect(cli_db: str | None = None) -> sqlite3.Connection:
+    target = _resolve_db_path(cli_db)
+    if not target.exists():
         print(
-            f"[llm-inspector] No database found at {_DB_PATH.resolve()}\n"
+            f"[llm-inspector] No database found at {target.resolve()}\n"
             "Run the package first to create it.",
             file=sys.stderr,
         )
         sys.exit(1)
-    conn = sqlite3.connect(str(_DB_PATH))
+    conn = sqlite3.connect(str(target))
     conn.row_factory = sqlite3.Row
     return conn
 
@@ -97,7 +133,7 @@ def _col_widths(error_mode: bool) -> tuple:
 
 
 def cmd_list(args: argparse.Namespace) -> None:
-    conn = _connect()
+    conn = _connect(getattr(args, "db", None))
     error_mode = (getattr(args, "status", None) == "error")
 
     where_clauses, params = [], []
@@ -235,7 +271,7 @@ def _print_detail(row: sqlite3.Row) -> None:
 
 
 def cmd_show(args: argparse.Namespace) -> None:
-    conn = _connect()
+    conn = _connect(getattr(args, "db", None))
 
     # --last shortcut (or no id given)
     id_or_prefix = getattr(args, "id_or_prefix", None)
@@ -286,7 +322,8 @@ def cmd_show(args: argparse.Namespace) -> None:
 def cmd_clear(args: argparse.Namespace) -> None:
     import time as _time  # local import to keep top-level imports minimal
 
-    conn = _connect()
+    cli_db = getattr(args, "db", None)
+    conn = _connect(cli_db)
 
     # ---- build WHERE clause ------------------------------------------------
     where_clauses: list[str] = []
@@ -324,7 +361,7 @@ def cmd_clear(args: argparse.Namespace) -> None:
 
     # ---- confirmation ------------------------------------------------------
     noun       = f"{qualifier} trace(s)" if qualifier else "trace(s)"
-    db_display = _DB_PATH.resolve()
+    db_display = _resolve_db_path(cli_db).resolve()
 
     if not args.yes:
         try:
@@ -362,6 +399,10 @@ def cmd_clear(args: argparse.Namespace) -> None:
 
 
 def cmd_purge(args: argparse.Namespace) -> None:
+    cli_db = getattr(args, "db", None)
+    if cli_db:
+        os.environ["LLM_INSPECTOR_CLI_DB_PATH"] = str(cli_db)
+
     from llm_inspector.retention import purge_old_traces, get_retention_days
     
     days = args.days if args.days is not None else get_retention_days()
@@ -403,6 +444,19 @@ def cmd_purge(args: argparse.Namespace) -> None:
 # ---------------------------------------------------------------------------
 
 
+def _is_loopback_host(host: str) -> bool:
+    """Return True if *host* is a loopback hostname or IP address."""
+    h = host.strip().lower()
+    if h.startswith("[") and h.endswith("]"):
+        h = h[1:-1]
+    if h in ("localhost", "127.0.0.1", "::1"):
+        return True
+    try:
+        return ipaddress.ip_address(h).is_loopback
+    except ValueError:
+        return False
+
+
 def cmd_ui(args: argparse.Namespace) -> None:
     try:
         import uvicorn
@@ -414,11 +468,63 @@ def cmd_ui(args: argparse.Namespace) -> None:
         )
         sys.exit(1)
 
+    host = (args.host or "127.0.0.1").strip()
     port = args.port
-    url  = f"http://localhost:{port}"
+
+    token = getattr(args, "token", None)
+    if token is not None:
+        token = token.strip() or None
+
+    generated_token = False
+    if not token and getattr(args, "generate_token", False):
+        token = secrets.token_urlsafe(32)
+        generated_token = True
+
+    if not token:
+        env_token = os.environ.get("LLM_INSPECTOR_TOKEN", "").strip()
+        if env_token:
+            token = env_token
+
+    is_loopback = _is_loopback_host(host)
+    if not is_loopback and not token:
+        print(
+            f"[llm-inspector] ERROR: Refusing to bind to non-loopback host '{host}' "
+            "without authentication.\n"
+            "Provide a token with --token <SECRET>, --generate-token, or "
+            "LLM_INSPECTOR_TOKEN.",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+    cli_db = getattr(args, "db", None)
+    if cli_db:
+        os.environ["LLM_INSPECTOR_CLI_DB_PATH"] = str(cli_db)
+
+    os.environ["LLM_INSPECTOR_HOST"] = host
+    if token:
+        os.environ["LLM_INSPECTOR_TOKEN"] = token
+
+    if not is_loopback:
+        print(
+            "\n" + "=" * 72 + "\n"
+            f"[llm-inspector] WARNING: Binding dashboard to non-loopback host '{host}'.\n"
+            "Anyone with network access and the auth token can view captured traces\n"
+            "and replay prompts using your configured provider API keys.\n"
+            "Set LLM_INSPECTOR_ALLOWED_HOSTS if connecting via a specific hostname/IP,\n"
+            "and place behind TLS (HTTPS) on untrusted networks.\n"
+            + "=" * 72,
+            file=sys.stderr,
+        )
+
+    display_host = "localhost" if is_loopback else host
+    url = f"http://{display_host}:{port}"
 
     print(f"[llm-inspector] Starting dashboard at {url}")
-    print(f"[llm-inspector] Press Ctrl+C to stop.\n")
+    if generated_token and token:
+        print(f"[llm-inspector] Generated auth token (shown once): {token}")
+    elif token:
+        print("[llm-inspector] Authentication enabled (Bearer token or login cookie required).")
+    print("[llm-inspector] Press Ctrl+C to stop.\n")
 
     if not args.no_browser:
         import threading
@@ -433,7 +539,7 @@ def cmd_ui(args: argparse.Namespace) -> None:
 
     uvicorn.run(
         "llm_inspector.server:app",
-        host="127.0.0.1",
+        host=host,
         port=port,
         log_level="info",
     )
@@ -444,14 +550,24 @@ def cmd_ui(args: argparse.Namespace) -> None:
 # ---------------------------------------------------------------------------
 
 def _build_parser() -> argparse.ArgumentParser:
+    db_parent = argparse.ArgumentParser(add_help=False)
+    db_parent.add_argument(
+        "--db", type=str, default=None, metavar="PATH",
+        help="Path to SQLite trace database (overrides LLM_INSPECTOR_DB_PATH).",
+    )
+
     parser = argparse.ArgumentParser(
         prog="llm-inspector",
-        description="CLI for llm_inspector traces (list, inspect, clear, ui).",
+        description="CLI for llm_inspector traces (list, show, clear, purge, ui).",
+    )
+    parser.add_argument(
+        "--db", dest="top_db", type=str, default=None, metavar="PATH",
+        help="Path to SQLite trace database (overrides LLM_INSPECTOR_DB_PATH).",
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
     # ---- list --------------------------------------------------------------
-    p_list = sub.add_parser("list", help="Print a compact table of recent traces.")
+    p_list = sub.add_parser("list", parents=[db_parent], help="Print a compact table of recent traces.")
     p_list.add_argument("--limit",    type=int, default=20,  metavar="N",
                         help="Max rows to show (default: 20)")
     p_list.add_argument("--provider", type=str, default=None, metavar="NAME",
@@ -461,7 +577,7 @@ def _build_parser() -> argparse.ArgumentParser:
                         help="Filter by status (ok or error)")
 
     # ---- show --------------------------------------------------------------
-    p_show = sub.add_parser("show", help="Show full detail for one trace.")
+    p_show = sub.add_parser("show", parents=[db_parent], help="Show full detail for one trace.")
     p_show.add_argument("id_or_prefix", nargs="?", default=None,
                         metavar="ID",
                         help="Full trace id or unique prefix (≥8 chars). "
@@ -472,6 +588,7 @@ def _build_parser() -> argparse.ArgumentParser:
     # ---- clear -------------------------------------------------------------
     p_clear = sub.add_parser(
         "clear",
+        parents=[db_parent],
         help="Delete traces from the database (destructive — requires confirmation).",
     )
     p_clear.add_argument(
@@ -491,6 +608,7 @@ def _build_parser() -> argparse.ArgumentParser:
     # ---- purge -------------------------------------------------------------
     p_purge = sub.add_parser(
         "purge",
+        parents=[db_parent],
         help="Purge old traces based on retention window.",
     )
     p_purge.add_argument(
@@ -509,11 +627,24 @@ def _build_parser() -> argparse.ArgumentParser:
     # ---- ui ----------------------------------------------------------------
     p_ui = sub.add_parser(
         "ui",
+        parents=[db_parent],
         help="Start the web dashboard (FastAPI + uvicorn) and open a browser.",
+    )
+    p_ui.add_argument(
+        "--host", type=str, default="127.0.0.1", metavar="HOST",
+        help="Host to bind to (default: 127.0.0.1). Non-loopback requires auth token.",
     )
     p_ui.add_argument(
         "--port", type=int, default=8765, metavar="PORT",
         help="Port to listen on (default: 8765).",
+    )
+    p_ui.add_argument(
+        "--token", type=str, default=None, metavar="TOKEN",
+        help="Authentication token (or set LLM_INSPECTOR_TOKEN env var).",
+    )
+    p_ui.add_argument(
+        "--generate-token", action="store_true",
+        help="Generate a random authentication token and print it once at startup.",
     )
     p_ui.add_argument(
         "--no-browser", action="store_true",
@@ -530,6 +661,11 @@ def _build_parser() -> argparse.ArgumentParser:
 def main() -> None:
     parser = _build_parser()
     args   = parser.parse_args()
+
+    effective_db = getattr(args, "db", None) or getattr(args, "top_db", None)
+    args.db = effective_db
+    if effective_db:
+        os.environ["LLM_INSPECTOR_CLI_DB_PATH"] = str(effective_db)
 
     if args.command == "list":
         cmd_list(args)

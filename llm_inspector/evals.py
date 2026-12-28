@@ -6,7 +6,7 @@ import re
 import json
 import uuid
 import time
-import datetime
+from llm_inspector._time import utcnow_naive
 from llm_inspector.storage import get_connection
 from llm_inspector.datasets import get_dataset
 
@@ -215,7 +215,7 @@ def run_eval(dataset_name: str,
             model = "gpt-4o"
 
     eval_run_id = str(uuid.uuid4())
-    started_at = datetime.datetime.utcnow().isoformat()
+    started_at = utcnow_naive().isoformat()
     name = run_name or f"Eval - {dataset_name} ({started_at[:16]})"
     
     # Insert initial eval_run
@@ -230,6 +230,8 @@ def run_eval(dataset_name: str,
         
     passed_count = 0
     failed_count = 0
+    error_count = 0
+    first_error = None
     
     for item in dataset["items"]:
         call_ts = int(time.time())
@@ -241,6 +243,9 @@ def run_eval(dataset_name: str,
             actual_output = _make_llm_call(provider, model, item["input_json"])
         except Exception as e:
             error_msg = str(e)
+            error_count += 1
+            if first_error is None:
+                first_error = error_msg
             
         # 2. Score actual output
         if error_msg:
@@ -288,12 +293,12 @@ def run_eval(dataset_name: str,
                     score_res["score"],
                     1 if score_res["passed"] else 0,
                     score_res["rationale"],
-                    datetime.datetime.utcnow().isoformat()
+                    utcnow_naive().isoformat()
                 )
             )
             
     # Complete eval run
-    completed_at = datetime.datetime.utcnow().isoformat()
+    completed_at = utcnow_naive().isoformat()
     with conn:
         conn.execute(
             """
@@ -314,6 +319,8 @@ def run_eval(dataset_name: str,
         "total": total,
         "passed": passed_count,
         "failed": failed_count,
+        "errors": error_count,
+        "first_error": first_error,
         "pass_rate": pass_rate
     }
 

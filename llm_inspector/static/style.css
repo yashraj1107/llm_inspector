@@ -1,7 +1,5 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
-
 :root {
-  /* Colors from Mockup */
+  /* Colors */
   --bg-primary: #FFFFFF;
   --bg-secondary: #F7F8FC;
   --bg-tertiary: #EEF0F7;
@@ -26,7 +24,7 @@
   --prov-gemini: #7EC8A4;
 
   /* Fonts */
-  --font-sans: 'Inter', system-ui, sans-serif;
+  --font-sans: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 

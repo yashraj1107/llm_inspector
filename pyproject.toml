@@ -1,23 +1,44 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "llm-inspector"
-version = "0.4.0"
+dynamic = ["version"]
 description = "Local-first capture, inspection, and replay for LLM API calls — Chrome DevTools for AI calls."
-readme = "README.md"
+readme = { file = "README.md", content-type = "text/markdown" }
 requires-python = ">=3.11"
-license = {text = "MIT"}
+license = "MIT"
+license-files = ["LICENSE"]
 authors = [
   {name = "Yashraj Sawant"}
 ]
+keywords = [
+  "llm",
+  "observability",
+  "tracing",
+  "debugging",
+  "openai",
+  "anthropic",
+  "gemini",
+  "cohere",
+  "bedrock",
+  "sqlite",
+]
 classifiers = [
+  "Development Status :: 4 - Beta",
   "Programming Language :: Python :: 3",
-  "License :: OSI Approved :: MIT License",
+  "Programming Language :: Python :: 3 :: Only",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
   "Operating System :: OS Independent",
   "Intended Audience :: Developers",
   "Topic :: Software Development :: Debuggers",
+  "Topic :: System :: Monitoring",
+  "Topic :: Scientific/Engineering :: Artificial Intelligence",
+  "Typing :: Typed",
 ]
 dependencies = [
   "fastapi>=0.100",
@@ -25,17 +46,50 @@ dependencies = [
   "python-dotenv>=1.0",
 ]
 
+[project.urls]
+Homepage = "https://github.com/yashraj1107/llm_inspector"
+Repository = "https://github.com/yashraj1107/llm_inspector"
+Issues = "https://github.com/yashraj1107/llm_inspector/issues"
+Changelog = "https://github.com/yashraj1107/llm_inspector/blob/main/CHANGELOG.md"
+Documentation = "https://github.com/yashraj1107/llm_inspector/blob/main/README.md"
+
 [project.optional-dependencies]
-openai = ["openai>=1.0"]
+openai = ["openai>=1.26.0"]
 anthropic = ["anthropic>=0.30"]
-gemini = ["google-genai>=0.1"]
-all = ["openai>=1.0", "anthropic>=0.30", "google-genai>=0.1"]
+cohere = ["cohere>=5.8.0"]
+gemini = ["google-genai>=1.4.0"]
+bedrock = ["boto3>=1.34.116"]
+all = [
+  "openai>=1.26.0",
+  "anthropic>=0.30",
+  "cohere>=5.8.0",
+  "google-genai>=1.4.0",
+  "boto3>=1.34.116",
+]
+dev = [
+  "pytest>=8.0",
+  "httpx>=0.27",
+  "pytest-asyncio>=0.23",
+  "build>=1.0",
+  "twine>=5.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+markers = [
+  "live: tests that call real external LLM APIs and require API keys (opt in with: pytest -m live)",
+]
 
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["llm_inspector*"]
 [tool.setuptools.package-data]
-llm_inspector = ["static/*", "static/**/*"]
+llm_inspector = ["py.typed", "static/*", "static/**/*"]
+
+[tool.setuptools.dynamic]
+version = { attr = "llm_inspector.__version__" }
 
 [project.scripts]
 llm-inspector = "llm_inspector.cli:main"

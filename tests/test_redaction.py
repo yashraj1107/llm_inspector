@@ -9,9 +9,7 @@ from llm_inspector.redaction import redact_text, redact_event
 from llm_inspector.storage import get_connection
 
 load_dotenv()
-llm_inspector.auto()
-
-def test_redaction_pipeline():
+def test_redaction_pipeline(auto_inspector):
     print("\n--- STARTING CONFIGURABLE PII & SECRETS REDACTION VERIFICATION ---")
 
     # 1. Tests redact_text() with email pattern

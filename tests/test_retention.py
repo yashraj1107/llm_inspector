@@ -11,9 +11,7 @@ from llm_inspector.retention import (
     get_retention_days, set_retention_days, purge_old_traces, run_retention_check
 )
 
-llm_inspector.auto()
-
-def test_retention_pipeline():
+def test_retention_pipeline(auto_inspector):
     conn = get_connection()
     now = time.time()
 
@@ -142,7 +140,7 @@ def test_retention_pipeline():
 
         # 8. Tests REST endpoints via TestClient
         print("\n[8] Verifying REST API endpoints...")
-        client = TestClient(app)
+        client = TestClient(app, base_url="http://localhost")
         
         resp_get = client.get("/api/settings/retention")
         assert resp_get.status_code == 200

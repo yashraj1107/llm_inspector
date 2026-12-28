@@ -11,10 +11,7 @@ from llm_inspector.annotations import (
     annotate, get_annotation, delete_annotation, list_annotations
 )
 
-# Initialize inspector pipeline
-llm_inspector.auto()
-
-def test_annotations_pipeline():
+def test_annotations_pipeline(auto_inspector):
     conn = get_connection()
     
     # Create a real trace to annotate
@@ -95,7 +92,7 @@ def test_annotations_pipeline():
         
         # 8. Real API call through FastAPI test client
         print("\n[8] Testing REST API endpoints using TestClient...")
-        client = TestClient(app)
+        client = TestClient(app, base_url="http://localhost")
         
         # POST /api/traces/{trace_id}/annotate
         resp_post = client.post(
@@ -127,7 +124,10 @@ def test_annotations_pipeline():
         assert detail_data["annotation"]["note"] == "API created note"
         
         # DELETE /api/traces/{trace_id}/annotation
-        resp_del = client.delete(f"/api/traces/{trace_id}/annotation")
+        resp_del = client.delete(
+            f"/api/traces/{trace_id}/annotation",
+            headers={"Content-Type": "application/json"},
+        )
         print(f"    DELETE /annotation status: {resp_del.status_code}")
         assert resp_del.status_code == 200
         assert resp_del.json() == {"deleted": True}

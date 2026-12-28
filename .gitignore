@@ -1,7 +1,19 @@
-.env
+# Byte-compiled / packaging / environments
 __pycache__/
-*.pyc
-llm_inspector_data/
-.venv/
+*.py[cod]
 *.egg-info/
-node_modules
+dist/
+build/
+.venv/
+
+# Local secrets & runtime databases
+.env
+.env.local
+llm_inspector_data/
+*.db
+*.db-wal
+*.db-shm
+
+# Test / Node caches
+.pytest_cache/
+node_modules/

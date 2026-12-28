@@ -1,10 +1,11 @@
 import time
 import datetime
 import calendar
+from llm_inspector._time import utcfromtimestamp_naive, utcnow_naive
 from llm_inspector.storage import get_connection
 
 def _get_period_start_ts(period: str) -> float:
-    now = datetime.datetime.utcnow()
+    now = utcnow_naive()
     if period == "day":
         start = datetime.datetime(now.year, now.month, now.day)
     elif period == "week":
@@ -18,7 +19,7 @@ def _get_period_start_ts(period: str) -> float:
     return calendar.timegm(start.utctimetuple())
 
 def _get_timeline_lookback_ts(period: str, conn) -> float:
-    now = datetime.datetime.utcnow()
+    now = utcnow_naive()
     if period == "day":
         start = now - datetime.timedelta(hours=24)
     elif period == "week":
@@ -187,8 +188,8 @@ def get_cost_timeline(period: str = "week",
         
         now_ts = time.time()
         buckets = []
-        current = datetime.datetime.utcfromtimestamp(start_ts)
-        end = datetime.datetime.utcfromtimestamp(now_ts)
+        current = utcfromtimestamp_naive(start_ts)
+        end = utcfromtimestamp_naive(now_ts)
         
         if granularity == "hour":
             current = current.replace(minute=0, second=0, microsecond=0)
@@ -206,7 +207,7 @@ def get_cost_timeline(period: str = "week",
         for row in rows:
             ts, p_tok, c_tok, p_rate, c_rate = row
             cost = (p_tok / 1000.0 * p_rate) + (c_tok / 1000.0 * c_rate)
-            dt = datetime.datetime.utcfromtimestamp(ts)
+            dt = utcfromtimestamp_naive(ts)
             
             if granularity == "hour":
                 key = dt.strftime("%Y-%m-%d %H:00")

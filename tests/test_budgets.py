@@ -9,9 +9,7 @@ from llm_inspector.budgets import (
     set_budget, get_budgets, check_budgets, get_alert_log, acknowledge_alert, delete_budget
 )
 
-llm_inspector.auto()
-
-def test_budgets_pipeline():
+def test_budgets_pipeline(auto_inspector):
     conn = get_connection()
     
     # 0. Set up model pricing and mock traces to ensure cost > 0
