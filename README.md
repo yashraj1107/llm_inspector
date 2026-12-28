@@ -2,6 +2,10 @@
 
 **`llm_inspector` captures, redacts, stores, and replays your Python LLM SDK calls in a local SQLite database with an embedded web dashboard.**
 
+![llm_inspector dashboard walkthrough](docs/images/demo.gif)
+
+*Recorded locally with `python scripts/record_demo.py` against mocked data in `examples/demo.py`.*
+
 ---
 
 ## 30-Second Quickstart
@@ -97,6 +101,8 @@ OpenAI-compatible providers are detected automatically from SDK `base_url` value
 | **Cost** | MIT-licensed, free locally | Hosted tiers / seat & volume pricing (or ops cost self-hosted) |
 
 Choose `llm_inspector` when you want immediate local trace capture, request/response diffs, and prompt replay without provisioning infrastructure; choose Langfuse, LangSmith, or Phoenix when you need multi-user collaboration, large-scale production telemetry, or managed evaluation pipelines.
+
+See the [FAQ](docs/FAQ.md) for deeper answers on trade-offs, privacy boundaries, redaction limitations, server hosting, and benchmarks.
 
 ---
 
