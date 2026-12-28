@@ -1,10 +1,21 @@
 """Unit tests for scripts/check_dist.py artifact verification."""
 
+import importlib.util
 import tarfile
 import zipfile
 from pathlib import Path
 
-from scripts import check_dist
+
+def _load_check_dist():
+    script_path = Path(__file__).resolve().parent.parent / "scripts" / "check_dist.py"
+    spec = importlib.util.spec_from_file_location("check_dist", str(script_path))
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+check_dist = _load_check_dist()
 
 
 def _make_clean_wheel(path: Path) -> None:
